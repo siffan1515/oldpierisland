@@ -270,7 +270,7 @@ window.addEventListener('pointermove', e => {
 });
 window.addEventListener('pointerup', () => isDragging = false);
 
-// === 5. 後鏡頭 AR + AI 捏合（食指＋大拇指）手勢偵測 ===
+// === 5. 後鏡頭 AR + AI 捏合手勢偵測（修正手機後鏡頭抓不到手的問題） ===
 const video = document.getElementById('ar-video');
 const handCanvas = document.getElementById('hand-canvas');
 const ctx = handCanvas.getContext('2d');
@@ -278,6 +278,8 @@ const pinchStatus = document.getElementById('pinch-status');
 const startOverlay = document.getElementById('start-overlay');
 const startBtn = document.getElementById('start-ar-btn');
 
+let handPoseModel = null;
+let isDetecting = false;
 let isPinching = false;
 let prevPinchX = null;
 let prevPinchY = null;
@@ -286,7 +288,30 @@ function getDist(a, b) {
     return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
-function gotHands(results) {
+// 取得正確的關鍵點（相容不同版本回傳格式）
+function getKeypoint(hand, name, fallbackIndex) {
+    if (hand[name]) return hand[name];
+    if (hand.keypoints && hand.keypoints[fallbackIndex]) return hand.keypoints[fallbackIndex];
+    return null;
+}
+
+// 用 requestAnimationFrame 手動輪詢偵測（比 detectStart 在手機瀏覽器上穩定很多！）
+async function detectLoop() {
+    if (!isDetecting || !handPoseModel) return;
+
+    try {
+        if (video.readyState >= 2) {
+            const results = await handPoseModel.detect(video);
+            drawAndControlHand(results);
+        }
+    } catch (err) {
+        console.warn('偵測略過一幀:', err);
+    }
+
+    requestAnimationFrame(detectLoop);
+}
+
+function drawAndControlHand(results) {
     handCanvas.width = window.innerWidth;
     handCanvas.height = window.innerHeight;
     ctx.clearRect(0, 0, handCanvas.width, handCanvas.height);
@@ -294,33 +319,52 @@ function gotHands(results) {
     if (!results || results.length === 0) {
         isPinching = false;
         prevPinchX = prevPinchY = null;
-        pinchStatus.textContent = '🤏 將手放到後鏡頭前';
+        pinchStatus.textContent = '👀 尚未看到手（請放光線亮處）';
         pinchStatus.classList.remove('pinching');
         return;
     }
 
     const hand = results[0];
-    const vw = video.videoWidth || 640;
-    const vh = video.videoHeight || 480;
+    const wrist = getKeypoint(hand, 'wrist', 0);
+    const middleBase = getKeypoint(hand, 'middle_finger_mcp', 9);
+    const thumbTip = getKeypoint(hand, 'thumb_tip', 4);
+    const indexTip = getKeypoint(hand, 'index_finger_tip', 8);
+
+    if (!wrist || !middleBase || !thumbTip || !indexTip) return;
+
+    // 換算成螢幕比例座標（後鏡頭不水平翻轉）
+    const vw = video.videoWidth || 320;
+    const vh = video.videoHeight || 240;
     const sx = handCanvas.width / vw;
     const sy = handCanvas.height / vh;
 
-    const palmSize = getDist(hand.wrist, hand.middle_finger_mcp);
-    const pinchDist = getDist(hand.thumb_tip, hand.index_finger_tip);
-    const pinchNow = pinchDist < palmSize * 0.48;
+    const palmSize = getDist(wrist, middleBase);
+    const pinchDist = getDist(thumbTip, indexTip);
+    const pinchNow = pinchDist < palmSize * 0.52; // 略微放寬捏合判定，更好觸發
 
-    const cx = ((hand.thumb_tip.x + hand.index_finger_tip.x) / 2) * sx;
-    const cy = ((hand.thumb_tip.y + hand.index_finger_tip.y) / 2) * sy;
+    const cx = ((thumbTip.x + indexTip.x) / 2) * sx;
+    const cy = ((thumbTip.y + indexTip.y) / 2) * sy;
 
+    // 畫出整隻手的骨架小綠點，讓你立刻確認 AI 有看到你的手！
+    if (hand.keypoints) {
+        ctx.fillStyle = '#00ff88';
+        for (const kp of hand.keypoints) {
+            ctx.beginPath();
+            ctx.arc(kp.x * sx, kp.y * sy, 4, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+
+    // 高亮食指與大拇指
     ctx.beginPath();
-    ctx.arc(hand.thumb_tip.x * sx, hand.thumb_tip.y * sy, 9, 0, Math.PI * 2);
-    ctx.arc(hand.index_finger_tip.x * sx, hand.index_finger_tip.y * sy, 9, 0, Math.PI * 2);
-    ctx.fillStyle = pinchNow ? '#00f5ff' : 'rgba(255, 255, 255, 0.75)';
+    ctx.arc(thumbTip.x * sx, thumbTip.y * sy, 10, 0, Math.PI * 2);
+    ctx.arc(indexTip.x * sx, indexTip.y * sy, 10, 0, Math.PI * 2);
+    ctx.fillStyle = pinchNow ? '#00f5ff' : 'rgba(255, 255, 255, 0.85)';
     ctx.fill();
 
     if (pinchNow) {
         ctx.beginPath();
-        ctx.arc(cx, cy, 18, 0, Math.PI * 2);
+        ctx.arc(cx, cy, 20, 0, Math.PI * 2);
         ctx.strokeStyle = '#00f5ff';
         ctx.lineWidth = 4;
         ctx.stroke();
@@ -336,7 +380,7 @@ function gotHands(results) {
         prevPinchY = cy;
         isPinching = true;
     } else {
-        pinchStatus.textContent = '🤏 捏合食指與拇指旋轉';
+        pinchStatus.textContent = '🖐️ 已看到手！捏合食指與拇指旋轉';
         pinchStatus.classList.remove('pinching');
         isPinching = false;
         prevPinchX = prevPinchY = null;
@@ -344,31 +388,42 @@ function gotHands(results) {
 }
 
 startBtn.addEventListener('click', async () => {
-    startBtn.textContent = '啟動中...';
+    startBtn.textContent = '啟動鏡頭與 AI 中...';
+    startBtn.disabled = true;
+
     try {
+        // 1. 先開啟後鏡頭（降低解析度到 320x240，手機辨識速度快 3 倍且不卡頓）
         const stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 480 } },
+            video: {
+                facingMode: { ideal: 'environment' },
+                width: { ideal: 320 },
+                height: { ideal: 240 }
+            },
             audio: false
         });
         video.srcObject = stream;
+        video.width = 320;
+        video.height = 240;
         await video.play();
         startOverlay.style.display = 'none';
 
-        pinchStatus.textContent = '載入 AI 手勢模型中...';
-        const handPose = await ml5.handPose();
-        handPose.detectStart(video, gotHands);
-        pinchStatus.textContent = '🤏 將手放到後鏡頭前';
+        // 2. 明確設定 flipped: false（後鏡頭不翻轉）與 maxHands: 1
+        pinchStatus.textContent = '⏳ 下載 AI 手勢模型中（約 5 秒）...';
+        handPoseModel = await ml5.handPose({
+            maxHands: 1,
+            flipped: false,
+            runtime: 'mediapipe'
+        });
+
+        pinchStatus.textContent = '✅ AI 已啟動！請把手放到鏡頭前';
+        isDetecting = true;
+        detectLoop();
     } catch (err) {
         console.error(err);
-        startBtn.textContent = '啟動失敗，請允許相機權限並使用 HTTPS';
+        startBtn.disabled = false;
+        startBtn.textContent = '啟動失敗，點我重試';
+        pinchStatus.textContent = '❌ 錯誤：' + err.message;
     }
-});
-
-window.addEventListener('resize', () => {
-    camera.aspect = window.innerWidth / window.innerHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    setDistance(getDefaultDistance());
 });
 
 // === 6. 動畫迴圈 ===
