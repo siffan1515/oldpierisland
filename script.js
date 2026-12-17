@@ -35,7 +35,6 @@ dirLight.shadow.mapSize.set(1024, 1024);
 dirLight.shadow.bias = -0.001;
 scene.add(dirLight);
 
-// 補光（讓暗面不死黑，更有微縮模型感）
 const rimLight = new THREE.DirectionalLight(0xbae6fd, 0.45);
 rimLight.position.set(-14, 10, -14);
 scene.add(rimLight);
@@ -91,7 +90,6 @@ islandShape.quadraticCurveTo(8.0, 6.0, 7.8, 1.5);
 islandShape.quadraticCurveTo(6.5, -4.5, -0.5, -7.5);
 islandShape.quadraticCurveTo(-4.0, -8.5, -6.2, -7.2);
 
-// 底層沙灘
 const sandBeach = new THREE.Mesh(
     new THREE.ExtrudeGeometry(islandShape, { depth: 0.75, bevelEnabled: true, bevelSegments: 3, bevelSize: 0.55, bevelThickness: 0.18 }),
     new THREE.MeshStandardMaterial({ color: 0xe6cfa8, roughness: 0.95 })
@@ -101,7 +99,6 @@ sandBeach.position.y = 0.65;
 sandBeach.receiveShadow = true;
 islandGroup.add(sandBeach);
 
-// 上層草地
 const island = new THREE.Mesh(
     new THREE.ExtrudeGeometry(islandShape, { depth: 0.55, bevelEnabled: true, bevelSegments: 3, bevelSize: 0.25, bevelThickness: 0.15 }),
     new THREE.MeshStandardMaterial({ color: 0x76b865, roughness: 0.88 })
@@ -141,7 +138,6 @@ pondWater.scale.set(1.22, 1, 0.92);
 pondWater.position.set(-3.6, targetPondY + 0.35, -3.5);
 islandGroup.add(pondWater);
 
-// 調節池邊鵝卵石裝飾
 const rockMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.9 });
 [[-5.8, -3.8], [-5.5, -2.5], [-2.0, -5.0], [-1.3, -3.6], [-4.5, -5.2]].forEach(([x, z], i) => {
     const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28 + (i % 2) * 0.12, 1), rockMat);
@@ -151,7 +147,6 @@ const rockMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.9
     islandGroup.add(rock);
 });
 
-// 小木棧道（賞夕平台）
 const deck = new THREE.Mesh(
     new THREE.BoxGeometry(2.2, 0.15, 1.4),
     new THREE.MeshStandardMaterial({ color: 0xb07237, roughness: 0.85 })
@@ -178,7 +173,7 @@ drainWater.position.set(-1.6, 0.98, 0.2);
 drainWater.rotation.y = 0.42;
 islandGroup.add(drainWater);
 
-// === G. 2 座防潮閘門（精緻框體＋黃色警示閘板） ===
+// === G. 2 座防潮閘門 ===
 const gates = [];
 [{ x: -6.9, z: -2.4, rot: 0.15 }, { x: -6.6, z: 0.2, rot: -0.1 }].forEach(gp => {
     const frame = new THREE.Group();
@@ -206,8 +201,7 @@ const gates = [];
     islandGroup.add(frame);
 });
 
-// === H. 精緻建築（安瀾宮雙層紅頂、島港豐巢、聚落小屋） ===
-// 安瀾宮
+// === H. 精緻建築（安瀾宮、島港豐巢、聚落小屋） ===
 const temple = new THREE.Group();
 temple.position.set(2.5, 0.95, 1.0);
 const tBase = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.22, 1.7), new THREE.MeshStandardMaterial({ color: 0xe2e8f0 }));
@@ -224,7 +218,6 @@ tRoof2.rotation.y = Math.PI / 4;
 temple.add(tBase, tBody, tRoof1, tRoof2);
 islandGroup.add(temple);
 
-// 可愛小屋函式（含屋頂＋窗戶）
 function addHouse(x, z, w, h, d, wallColor, roofColor, rotY = 0) {
     const g = new THREE.Group();
     g.position.set(x, 0.95, z);
@@ -236,21 +229,18 @@ function addHouse(x, z, w, h, d, wallColor, roofColor, rotY = 0) {
     roof.position.y = h + h * 0.24;
     roof.rotation.y = Math.PI / 4;
     roof.castShadow = true;
-    // 小暖黃窗戶
     const win = new THREE.Mesh(new THREE.BoxGeometry(w * 0.28, h * 0.28, d + 0.04), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
     win.position.y = h * 0.52;
     g.add(body, roof, win);
     islandGroup.add(g);
 }
-// 島港豐巢（綠頂書屋）
 addHouse(1.5, 4.2, 1.45, 0.85, 1.2, 0xf3e5ab, 0x0f766e, 0.2);
-// 周邊聚落
 addHouse(4.2, -0.5, 1.0, 0.72, 1.0, 0xffffff, 0x64748b, -0.1);
 addHouse(3.8, 2.2, 1.1, 0.88, 1.0, 0xf1f5f9, 0xd97706, 0.15);
 addHouse(0.8, 2.1, 0.9, 0.65, 1.0, 0xfef9c3, 0x475569, -0.2);
 addHouse(4.8, 3.6, 0.95, 0.75, 0.9, 0xe2e8f0, 0x3b82f6, 0.3);
 
-// === I. 舊港大橋（含護欄＋橋墩） ===
+// === I. 舊港大橋 ===
 const bridgeGroup = new THREE.Group();
 bridgeGroup.position.set(8.2, 1.72, 4.6);
 bridgeGroup.rotation.y = -0.35;
@@ -269,7 +259,7 @@ for (let i = -3; i <= 3; i += 2) {
 }
 islandGroup.add(bridgeGroup);
 
-// === J. 圓滾滾水筆仔／紅樹林樹叢 ===
+// === J. 紅樹林樹叢 ===
 function addTree(x, z, scale = 1, tint = 0x2f855a) {
     const g = new THREE.Group();
     g.position.set(x, 0.95, z);
@@ -287,7 +277,7 @@ function addTree(x, z, scale = 1, tint = 0x2f855a) {
     [-2.5, 4.5, 1.1, 0x2f855a], [0.2, -2.5, 0.85, 0x48bb78], [5.5, -2.8, 1.0, 0x2f855a], [5.8, -1.2, 0.9, 0x38a169]
 ].forEach(([x, z, s, c]) => addTree(x, z, s, c));
 
-// === K. 漂浮可愛 3D 小雲朵 ===
+// === K. 漂浮 3D 小雲朵 ===
 const clouds = [];
 const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, transparent: true, opacity: 0.9 });
 function addCloud(x, y, z, s = 1) {
@@ -338,29 +328,7 @@ document.getElementById('reset-view-btn').addEventListener('click', () => {
     setDistance(getDefaultDistance());
 });
 
-// === 3. 天氣情境切換 ===
-const modePill = document.getElementById('mode-pill');
-const MODES = {
-    sunny: { label: '☀️ 晴天', riverY: 0.08, pondY: 0.25, gateY: 1.32, rain: false, cloud: 0xffffff },
-    storm: { label: '🌧️ 暴雨漲潮', riverY: 0.68, pondY: 0.78, gateY: 0.52, rain: true, cloud: 0x64748b },
-    drain: { label: '🌤️ 退潮放水', riverY: 0.14, pondY: 0.42, gateY: 1.32, rain: false, cloud: 0xe2e8f0 }
-};
-
-document.querySelectorAll('.mode-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-        const m = MODES[btn.dataset.mode];
-        document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        targetRiverY = m.riverY;
-        targetPondY = m.pondY;
-        targetGateY = m.gateY;
-        targetCloudColor.setHex(m.cloud);
-        rain.visible = m.rain;
-        modePill.textContent = m.label;
-    });
-});
-
-// === 3.2 天氣情境切換 ＋ 水位儀表板連動 ===
+// === 3. 天氣情境切換 ＋ 水位儀表板連動（已移除重複宣告） ===
 const riverMeter = document.getElementById('river-meter');
 const pondMeter = document.getElementById('pond-meter');
 const gateBadge = document.getElementById('gate-badge');
@@ -401,15 +369,16 @@ document.querySelectorAll('.mode-btn').forEach(btn => {
         targetCloudColor.setHex(m.cloud);
         rain.visible = m.rain;
 
-        // 更新頂部微型水位儀表板
-        riverMeter.style.width = m.riverPct;
-        pondMeter.style.width = m.pondPct;
-        gateBadge.textContent = m.gateText;
-        gateBadge.className = `gate-badge ${m.gateClosed ? 'closed' : 'open'}`;
+        if (riverMeter) riverMeter.style.width = m.riverPct;
+        if (pondMeter) pondMeter.style.width = m.pondPct;
+        if (gateBadge) {
+            gateBadge.textContent = m.gateText;
+            gateBadge.className = `gate-badge ${m.gateClosed ? 'closed' : 'open'}`;
+        }
     });
 });
 
-// 地標圖鑑卡片（點選會自動轉到對應面向！）
+// 地標圖鑑卡片
 const LANDMARKS = [
     {
         chip: '💧 調節池',
@@ -455,7 +424,6 @@ LANDMARKS.forEach(lm => {
         infoDesc.textContent = lm.desc;
         infoSheet.hidden = false;
 
-        // 轉到最適合觀察該地標的角度
         islandGroup.rotation.x = lm.rot.x;
         islandGroup.rotation.y = lm.rot.y;
     });
@@ -512,15 +480,22 @@ window.addEventListener('pointermove', e => {
 });
 window.addEventListener('pointerup', () => isDragging = false);
 
-// === 5. 後鏡頭 AR + AI 捏合手勢偵測 ===
+// === 5. 後鏡頭 AR + AI 捏合手勢偵測（保留呼吸燈圓點） ===
 const video = document.getElementById('ar-video');
 const handCanvas = document.getElementById('hand-canvas');
 const ctx = handCanvas.getContext('2d');
 const pinchStatus = document.getElementById('pinch-status');
+const pinchText = document.getElementById('pinch-text');
 const startOverlay = document.getElementById('start-overlay');
 const startBtn = document.getElementById('start-ar-btn');
 
 let handPoseModel = null, isDetecting = false, isPinching = false, prevPinchX = null, prevPinchY = null;
+
+function setPinchUI(text, stateClass = '') {
+    if (pinchText) pinchText.textContent = text;
+    else pinchStatus.textContent = text;
+    pinchStatus.className = 'status-pill' + (stateClass ? ` ${stateClass}` : '');
+}
 
 function getDist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
 function getKeypoint(hand, name, idx) {
@@ -544,8 +519,7 @@ function drawAndControlHand(results) {
 
     if (!results || results.length === 0) {
         isPinching = false; prevPinchX = prevPinchY = null;
-        pinchStatus.textContent = '👀 尚未看到手（請放光線亮處）';
-        pinchStatus.classList.remove('pinching');
+        setPinchUI('將手放到鏡頭前', 'ready');
         return;
     }
 
@@ -586,8 +560,7 @@ function drawAndControlHand(results) {
         ctx.lineWidth = 4;
         ctx.stroke();
 
-        pinchStatus.textContent = '✨ 捏合旋轉中！';
-        pinchStatus.classList.add('pinching');
+        setPinchUI('捏合旋轉中！', 'pinching');
 
         if (isPinching && prevPinchX !== null) {
             islandGroup.rotation.y += (cx - prevPinchX) * 0.012;
@@ -595,8 +568,7 @@ function drawAndControlHand(results) {
         }
         prevPinchX = cx; prevPinchY = cy; isPinching = true;
     } else {
-        pinchStatus.textContent = '🖐️ 已看到手！捏合食指與拇指旋轉';
-        pinchStatus.classList.remove('pinching');
+        setPinchUI('已看到手！捏合旋轉', 'ready');
         isPinching = false; prevPinchX = prevPinchY = null;
     }
 }
@@ -615,16 +587,16 @@ startBtn.addEventListener('click', async () => {
         await video.play();
         startOverlay.style.display = 'none';
 
-        pinchStatus.textContent = '⏳ 下載 AI 手勢模型中...';
+        setPinchUI('下載 AI 模型中...');
         handPoseModel = await ml5.handPose({ maxHands: 1, flipped: false, runtime: 'mediapipe' });
-        pinchStatus.textContent = '✅ AI 已啟動！請把手放到鏡頭前';
+        setPinchUI('AI 已啟動！請伸出手', 'ready');
         isDetecting = true;
         detectLoop();
     } catch (err) {
         console.error(err);
         startBtn.disabled = false;
         startBtn.textContent = '啟動失敗，點我重試';
-        pinchStatus.textContent = '❌ 錯誤：' + err.message;
+        setPinchUI('錯誤：' + err.message);
     }
 });
 
@@ -645,7 +617,6 @@ function animate() {
     pondWater.position.y += ((targetPondY + 0.35) - pondWater.position.y) * 0.05;
     gates.forEach(g => g.position.y += (targetGateY - g.position.y) * 0.06);
 
-    // 雲朵緩慢漂浮與變色
     cloudMat.color.lerp(targetCloudColor, 0.04);
     clouds.forEach(c => {
         c.position.x = c.userData.baseX + Math.sin(t * c.userData.speed + c.userData.phase) * 0.8;
