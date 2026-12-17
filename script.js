@@ -360,6 +360,113 @@ document.querySelectorAll('.mode-btn').forEach(btn => {
     });
 });
 
+// === 3.2 天氣情境切換 ＋ 水位儀表板連動 ===
+const riverMeter = document.getElementById('river-meter');
+const pondMeter = document.getElementById('pond-meter');
+const gateBadge = document.getElementById('gate-badge');
+const infoSheet = document.getElementById('info-sheet');
+const infoTitle = document.getElementById('info-title');
+const infoDesc = document.getElementById('info-desc');
+const closeSheetBtn = document.getElementById('close-sheet-btn');
+const landmarkStrip = document.getElementById('landmark-strip');
+
+const MODES = {
+    sunny: {
+        riverY: 0.08, pondY: 0.25, gateY: 1.32, rain: false, cloud: 0xffffff,
+        riverPct: '24%', pondPct: '32%', gateText: '閘門：開啟排水', gateClosed: false
+    },
+    storm: {
+        riverY: 0.68, pondY: 0.78, gateY: 0.52, rain: true, cloud: 0x64748b,
+        riverPct: '92%', pondPct: '86%', gateText: '🔒 閘門：關閉防倒灌', gateClosed: true
+    },
+    drain: {
+        riverY: 0.14, pondY: 0.42, gateY: 1.32, rain: false, cloud: 0xe2e8f0,
+        riverPct: '35%', pondPct: '55%', gateText: '閘門：開啟放水', gateClosed: false
+    }
+};
+
+function haptic() {
+    if (navigator.vibrate) navigator.vibrate(18);
+}
+
+document.querySelectorAll('.mode-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+        haptic();
+        const m = MODES[btn.dataset.mode];
+        document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        targetRiverY = m.riverY;
+        targetPondY = m.pondY;
+        targetGateY = m.gateY;
+        targetCloudColor.setHex(m.cloud);
+        rain.visible = m.rain;
+
+        // 更新頂部微型水位儀表板
+        riverMeter.style.width = m.riverPct;
+        pondMeter.style.width = m.pondPct;
+        gateBadge.textContent = m.gateText;
+        gateBadge.className = `gate-badge ${m.gateClosed ? 'closed' : 'open'}`;
+    });
+});
+
+// 地標圖鑑卡片（點選會自動轉到對應面向！）
+const LANDMARKS = [
+    {
+        chip: '💧 調節池',
+        title: '💧 調節池（生態滲透池）',
+        rot: { x: 0.72, y: 0.75 },
+        desc: '舊港島的「超級大海綿」！晴天是招潮蟹與水筆仔的生態小公園；暴雨漲潮時會把雨水裝進來排隊，等退潮再放回頭前溪。'
+    },
+    {
+        chip: '🚪 防潮閘門',
+        title: '🚪 防潮閘門（2 座）',
+        rot: { x: 0.45, y: 1.35 },
+        desc: '守在排水出口的「單向防盜門」！外河漲潮時水壓會把門壓緊關閉、防止倒灌；退潮時則會自動打開排水。'
+    },
+    {
+        chip: '〰️ 堤後排水',
+        title: '〰️ 堤後排水溝（340m）',
+        rot: { x: 0.85, y: 0.25 },
+        desc: '緊貼在環島護岸內側的「排水高速公路」，負責收集島上居民的雨水，引導到調節池或防潮閘門。'
+    },
+    {
+        chip: '⛩️ 安瀾宮',
+        title: '⛩️ 安瀾宮',
+        rot: { x: 0.55, y: -0.65 },
+        desc: '舊港里的信仰中心，廟名「安瀾」代表居民祈求風平浪靜、出入平安的心願。'
+    },
+    {
+        chip: '🌉 舊港大橋',
+        title: '🌉 舊港大橋',
+        rot: { x: 0.5, y: -1.15 },
+        desc: '連接舊港島與新竹市區的重要橋樑，站在橋上就能看見頭前溪奔流入海的景色！'
+    }
+];
+
+LANDMARKS.forEach(lm => {
+    const chip = document.createElement('button');
+    chip.className = 'lm-chip';
+    chip.textContent = lm.chip;
+    chip.addEventListener('click', () => {
+        haptic();
+        document.querySelectorAll('.lm-chip').forEach(c => c.classList.remove('active'));
+        chip.classList.add('active');
+        infoTitle.textContent = lm.title;
+        infoDesc.textContent = lm.desc;
+        infoSheet.hidden = false;
+
+        // 轉到最適合觀察該地標的角度
+        islandGroup.rotation.x = lm.rot.x;
+        islandGroup.rotation.y = lm.rot.y;
+    });
+    landmarkStrip.appendChild(chip);
+});
+
+closeSheetBtn.addEventListener('click', () => {
+    infoSheet.hidden = true;
+    document.querySelectorAll('.lm-chip').forEach(c => c.classList.remove('active'));
+});
+
 // === 4. 觸控旋轉 ＋ 雙指縮放 ===
 let isDragging = false, lastX = 0, lastY = 0;
 let initialPinchDist = null;
