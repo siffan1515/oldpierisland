@@ -3,8 +3,8 @@
 
 <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>舊港島水文系統 3D 互動模型（手勢控制版）</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <title>舊港島 AR 3D 互動模型（捏合旋轉版）</title>
     <style>
         * {
             box-sizing: border-box;
@@ -12,87 +12,113 @@
             padding: 0;
         }
 
+        html,
         body {
-            font-family: "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+            width: 100%;
+            height: 100%;
             overflow: hidden;
-            background: #cfe8f7;
-            color: #1e293b;
+            background: #0f172a;
+            font-family: "Noto Sans TC", "Microsoft JhengHei", sans-serif;
             touch-action: none;
             user-select: none;
         }
 
-        #canvas-container {
+        /* 1. 滿版後鏡頭背景層 */
+        #ar-video {
+            position: fixed;
+            inset: 0;
             width: 100vw;
             height: 100vh;
-            display: block;
+            object-fit: cover;
+            z-index: 1;
         }
 
-        /* 標題列 */
-        .header {
+        /* 2. 手勢關鍵點繪製層（透明覆蓋） */
+        #hand-canvas {
             position: fixed;
-            top: 16px;
-            left: 16px;
-            background: rgba(255, 255, 255, 0.9);
-            backdrop-filter: blur(8px);
-            padding: 12px 18px;
-            border-radius: 14px;
-            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
-            z-index: 10;
-            max-width: 310px;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 3;
+            pointer-events: none;
         }
 
-        .header h1 {
-            font-size: 18px;
-            color: #0f172a;
-            margin-bottom: 4px;
-        }
-
-        .header p {
-            font-size: 12px;
-            color: #475569;
-            line-height: 1.4;
-        }
-
-        /* 左側地標清單 */
-        .landmarks-panel {
+        /* 3. Three.js 透明 3D 模型層 */
+        #three-container {
             position: fixed;
-            top: 112px;
-            left: 16px;
-            background: rgba(255, 255, 255, 0.88);
-            backdrop-filter: blur(8px);
-            padding: 10px;
-            border-radius: 14px;
-            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.1);
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 2;
+        }
+
+        /* 頂部狀態列 */
+        .hud-top {
+            position: fixed;
+            top: 14px;
+            left: 14px;
+            right: 14px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
             z-index: 10;
-            width: 195px;
+            pointer-events: none;
+        }
+
+        .status-pill {
+            background: rgba(15, 23, 42, 0.72);
+            backdrop-filter: blur(8px);
+            color: #fff;
+            padding: 8px 14px;
+            border-radius: 999px;
+            font-size: 13px;
+            font-weight: 600;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .status-pill.pinching {
+            background: rgba(14, 165, 233, 0.9);
+            border-color: #7dd3fc;
+        }
+
+        /* 啟動 AR 按鈕遮罩 */
+        #start-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.88);
+            backdrop-filter: blur(6px);
+            z-index: 30;
             display: flex;
             flex-direction: column;
-            gap: 6px;
-        }
-
-        .landmarks-panel .panel-title {
-            font-size: 12px;
-            font-weight: 700;
-            color: #64748b;
-            padding: 2px 6px;
-        }
-
-        .landmark-btn {
-            border: none;
-            background: #f1f5f9;
-            color: #0f172a;
-            padding: 7px 10px;
-            border-radius: 8px;
-            font-size: 13px;
-            text-align: left;
-            cursor: pointer;
-            transition: all 0.2s;
-        }
-
-        .landmark-btn:hover,
-        .landmark-btn.active {
-            background: #0284c7;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            padding: 24px;
             color: #fff;
+            gap: 16px;
+        }
+
+        #start-overlay h1 {
+            font-size: 24px;
+        }
+
+        #start-overlay p {
+            font-size: 14px;
+            color: #cbd5e1;
+            line-height: 1.6;
+            max-width: 300px;
+        }
+
+        #start-ar-btn {
+            border: none;
+            background: linear-gradient(135deg, #0ea5e9, #0284c7);
+            color: #fff;
+            font-size: 17px;
+            font-weight: 700;
+            padding: 14px 32px;
+            border-radius: 999px;
+            cursor: pointer;
+            box-shadow: 0 8px 24px rgba(14, 165, 233, 0.45);
         }
 
         /* 底部情境切換 */
@@ -102,399 +128,126 @@
             left: 50%;
             transform: translateX(-50%);
             display: flex;
-            gap: 10px;
-            background: rgba(255, 255, 255, 0.92);
-            backdrop-filter: blur(8px);
-            padding: 8px 12px;
+            gap: 8px;
+            background: rgba(15, 23, 42, 0.78);
+            backdrop-filter: blur(10px);
+            padding: 6px 10px;
             border-radius: 999px;
-            box-shadow: 0 6px 24px rgba(0, 0, 0, 0.15);
             z-index: 10;
+            border: 1px solid rgba(255, 255, 255, 0.18);
         }
 
         .mode-btn {
             border: none;
             background: transparent;
-            padding: 8px 16px;
+            color: #e2e8f0;
+            padding: 8px 14px;
             border-radius: 999px;
-            font-size: 14px;
+            font-size: 13px;
             font-weight: 600;
-            color: #334155;
             cursor: pointer;
-            transition: all 0.25s;
             white-space: nowrap;
         }
 
-        .mode-btn:hover {
-            background: #e2e8f0;
-        }
-
         .mode-btn.active {
-            background: #0f172a;
+            background: #0ea5e9;
             color: #fff;
         }
 
         .mode-btn[data-mode="storm"].active {
-            background: #1d4ed8;
+            background: #2563eb;
         }
 
         .mode-btn[data-mode="drain"].active {
             background: #0d9488;
         }
-
-        /* 右側說明卡片 */
-        .info-card {
-            position: fixed;
-            top: 16px;
-            right: 16px;
-            width: 280px;
-            background: rgba(255, 255, 255, 0.94);
-            backdrop-filter: blur(10px);
-            border-radius: 16px;
-            padding: 16px 18px;
-            box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14);
-            z-index: 10;
-        }
-
-        .info-card h2 {
-            font-size: 17px;
-            color: #0284c7;
-            margin-bottom: 8px;
-        }
-
-        .info-card p {
-            font-size: 13.5px;
-            line-height: 1.6;
-            color: #334155;
-        }
-
-        .info-badge {
-            display: inline-block;
-            margin-top: 10px;
-            font-size: 12px;
-            font-weight: 600;
-            background: #e0f2fe;
-            color: #0369a1;
-            padding: 4px 10px;
-            border-radius: 999px;
-        }
-
-        /* 右下角 AI 手勢鏡頭小視窗 */
-        .cam-widget {
-            position: fixed;
-            right: 16px;
-            bottom: 20px;
-            width: 210px;
-            background: rgba(15, 23, 42, 0.9);
-            border-radius: 14px;
-            padding: 8px;
-            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
-            z-index: 20;
-            color: #fff;
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
-        }
-
-        .cam-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            font-size: 12px;
-            font-weight: 600;
-        }
-
-        #cam-toggle-btn {
-            border: none;
-            background: #0ea5e9;
-            color: #fff;
-            font-size: 11px;
-            padding: 4px 8px;
-            border-radius: 6px;
-            cursor: pointer;
-        }
-
-        #cam-toggle-btn.off {
-            background: #ef4444;
-        }
-
-        .cam-view {
-            position: relative;
-            width: 100%;
-            aspect-ratio: 4 / 3;
-            border-radius: 8px;
-            overflow: hidden;
-            background: #1e293b;
-            display: none;
-        }
-
-        .cam-view.active {
-            display: block;
-        }
-
-        #cam-video,
-        #cam-overlay {
-            position: absolute;
-            inset: 0;
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-            transform: scaleX(-1);
-            /* 前鏡頭水平翻轉 */
-        }
-
-        .gesture-status {
-            font-size: 12px;
-            text-align: center;
-            background: rgba(255, 255, 255, 0.12);
-            padding: 4px 6px;
-            border-radius: 6px;
-            color: #7dd3fc;
-        }
-
-        .gesture-guide {
-            font-size: 10.5px;
-            color: #cbd5e1;
-            line-height: 1.4;
-            text-align: center;
-        }
-
-        @media (max-width: 768px) {
-            .landmarks-panel {
-                display: none;
-            }
-
-            .info-card {
-                top: auto;
-                bottom: 82px;
-                right: 12px;
-                left: 12px;
-                width: auto;
-            }
-
-            .cam-widget {
-                top: 16px;
-                bottom: auto;
-                width: 145px;
-            }
-
-            .controls {
-                width: calc(100% - 24px);
-                justify-content: space-around;
-                padding: 6px;
-            }
-
-            .mode-btn {
-                padding: 7px 10px;
-                font-size: 12px;
-            }
-        }
     </style>
 
-    <!-- 載入 ml5.js (v1) 進行 AI 手勢辨識 -->
+    <!-- 載入 ml5.js v1 -->
     <script src="https://unpkg.com/ml5@1/dist/ml5.min.js"></script>
 
-    <!-- Three.js 與 OrbitControls CDN -->
+    <!-- Three.js CDN -->
     <script type="importmap">
     {
       "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
       }
     }
   </script>
 </head>
 
 <body>
-    <div id="canvas-container"></div>
+    <!-- 滿版後鏡頭畫面 -->
+    <video id="ar-video" playsinline muted autoplay></video>
+    <!-- 3D 模型透明圖層 -->
+    <div id="three-container"></div>
+    <!-- 手部偵測點覆蓋層 -->
+    <canvas id="hand-canvas"></canvas>
 
-    <div class="header">
-        <h1>舊港島水文系統 3D 模型</h1>
-        <p>可用滑鼠拖曳旋轉，或點右下角開啟「AI 手勢鏡頭」，用手勢控制天氣與旋轉小島！</p>
+    <!-- 頂部狀態 -->
+    <div class="hud-top">
+        <div class="status-pill" id="pinch-status">🤏 捏合食指與拇指旋轉模型</div>
+        <div class="status-pill" id="mode-pill">☀️ 晴天</div>
     </div>
 
-    <div class="landmarks-panel" id="landmarks-panel">
-        <div class="panel-title">📍 探索地標</div>
-    </div>
-
-    <div class="info-card" id="info-card">
-        <h2 id="info-title">🌊 歡迎來到舊港島</h2>
-        <p id="info-desc">這是一座位於頭前溪出海口的「河中島」。切換下方的天氣情境，或對鏡頭比手勢，看看調節池與防潮閘門怎麼保護小島！</p>
-        <span class="info-badge" id="info-badge">目前狀態：晴天／退潮</span>
-    </div>
-
+    <!-- 底部天氣切換 -->
     <div class="controls">
-        <button class="mode-btn active" data-mode="sunny">☀️ 晴天／退潮</button>
-        <button class="mode-btn" data-mode="storm">🌧️ 暴雨＋漲潮</button>
-        <button class="mode-btn" data-mode="drain">🌤️ 雨停／放水</button>
+        <button class="mode-btn active" data-mode="sunny">☀️ 晴天退潮</button>
+        <button class="mode-btn" data-mode="storm">🌧️ 暴雨漲潮</button>
+        <button class="mode-btn" data-mode="drain">🌤️ 雨停放水</button>
     </div>
 
-    <!-- 右下角 AI 手勢鏡頭控制面板 -->
-    <div class="cam-widget">
-        <div class="cam-header">
-            <span>🖐️ AI 手勢控制</span>
-            <button id="cam-toggle-btn">開啟鏡頭</button>
-        </div>
-        <div class="cam-view" id="cam-view">
-            <video id="cam-video" playsinline muted autoplay></video>
-            <canvas id="cam-overlay"></canvas>
-        </div>
-        <div class="gesture-status" id="gesture-status">尚未開啟鏡頭</div>
-        <div class="gesture-guide">🖐️晴天 ｜ ✊暴雨 ｜ 👍放水<br>移動手掌可旋轉 3D 小島</div>
+    <!-- 啟動畫面（手機瀏覽器需點擊按鈕才能開後鏡頭） -->
+    <div id="start-overlay">
+        <h1>🏝️ 舊港島 AR 探險</h1>
+        <p>按下啟動後，手機後鏡頭會開啟。<br>把<b>食指和大拇指捏在一起</b>移動，就能轉動懸浮在空中的舊港島 3D 模型！</p>
+        <button id="start-ar-btn">啟動 AR 後鏡頭</button>
     </div>
 
     <script type="module">
         import * as THREE from 'three';
-        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-        // === 情境資料與地標說明 ===
-        const LANDMARKS = [
-            {
-                id: 'pond',
-                label: '💧 調節池（生態滲透池）',
-                pos: [-3.8, 0.8, -3.5],
-                cam: [-10, 8, -10],
-                desc: '舊港島的「超級大海綿」！平常沒下雨時是淺水生態公園，有水筆仔、招潮蟹與彈塗魚；暴雨漲潮時會把島內雨水裝進來排隊（滯洪），等退潮再放回頭前溪。'
-            },
-            {
-                id: 'gates',
-                label: '🚪 防潮閘門（2 座）',
-                pos: [-7.2, 0.9, -1.8],
-                cam: [-13, 6, -4],
-                desc: '守在排水出口的「單向防盜門」！漲潮時外面的頭前溪水位變高，水壓會把閘門壓緊關閉、防止河水倒灌；退潮時則會推開門把雨水排出去。'
-            },
-            {
-                id: 'drain',
-                label: '〰️ 堤後排水溝',
-                pos: [-1.5, 0.6, 0.5],
-                cam: [-7, 9, 4],
-                desc: '緊貼著環島護岸內側收集雨水的「排水高速公路」（約 340 公尺），負責把聚落的雨水引導到調節池或防潮閘門。'
-            },
-            {
-                id: 'levee',
-                label: '🛡️ 環島護岸與步道',
-                pos: [5.5, 0.9, -4.5],
-                cam: [12, 8, -10],
-                desc: '晴天是居民散步、騎車的環島步道；颱風豪雨天就變身成加高的「防水大圍牆」，能幫島內居民多爭取約 2 小時的避難時間！'
-            },
-            {
-                id: 'sunset',
-                label: '🌅 賞夕平台',
-                pos: [-5.8, 1.0, -7.2],
-                cam: [-12, 6, -13],
-                desc: '位於島嶼西北側出海口旁，可以眺望南寮漁港、欣賞頭前溪出海口的夕陽與招潮蟹生態。'
-            },
-            {
-                id: 'nest',
-                label: '🐟 島港豐巢',
-                pos: [1.5, 1.1, 4.2],
-                cam: [6, 7, 11],
-                desc: '竹塹社區大學駐點的教育基地，結合書屋、食物森林與環境教育活動，陪伴大家認識舊港島的人文與水文化。'
-            },
-            {
-                id: 'bridge',
-                label: '🌉 舊港大橋',
-                pos: [6.8, 1.4, 4.8],
-                cam: [14, 9, 13],
-                desc: '連接舊港島與新竹市區的重要橋樑，從橋上可以一眼看見頭前溪奔流入海的壯闊景色。'
-            },
-            {
-                id: 'temple',
-                label: '⛩️ 安瀾宮',
-                pos: [2.5, 1.3, 1.0],
-                cam: [9, 7, 7],
-                desc: '舊港里的信仰中心，主祀福德正神，廟名「安瀾」寄託了昔日竹塹港居民祈求風平浪靜、出入平安的心願。'
-            }
-        ];
-
-        const MODES = {
-            sunny: {
-                label: '晴天／退潮',
-                sky: 0xcfe8f7,
-                riverY: 0.05,
-                pondY: 0.25,
-                gateClosed: false,
-                rain: false,
-                msg: '目前為晴天／退潮：頭前溪水位低，2 座防潮閘門開啟，調節池保持淺水，成為招潮蟹與水筆仔的生態小公園！'
-            },
-            storm: {
-                label: '暴雨＋漲潮',
-                sky: 0x64748b,
-                riverY: 0.72,
-                pondY: 0.78,
-                gateClosed: true,
-                rain: true,
-                msg: '目前為暴雨＋漲潮：河水高漲！2 座防潮閘門自動壓緊關閉防止倒灌，島內雨水改道流入調節池暫存（滯洪），馬路不淹水！'
-            },
-            drain: {
-                label: '雨停／放水',
-                sky: 0xbae6fd,
-                riverY: 0.12,
-                pondY: 0.42,
-                gateClosed: false,
-                rain: false,
-                msg: '目前為雨停／放水：海邊開始退潮、頭前溪水位下降，防潮閘門重新打開，調節池裡的水順著重力慢慢排回頭前溪！'
-            }
-        };
-
-        let currentMode = 'sunny';
-        let targetRiverY = MODES.sunny.riverY;
-        let targetPondY = MODES.sunny.pondY;
-        let targetGateY = 1.15;
-        let targetSky = new THREE.Color(MODES.sunny.sky);
-
-        // === 建立 3D 場景 ===
-        const container = document.getElementById('canvas-container');
+        // === 1. Three.js 透明背景 AR 場景 ===
+        const container = document.getElementById('three-container');
         const scene = new THREE.Scene();
-        scene.background = new THREE.Color(MODES.sunny.sky);
-        scene.fog = new THREE.FogExp2(MODES.sunny.sky, 0.014);
 
-        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 200);
-        camera.position.set(-14, 15, 18);
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.position.set(0, 6.5, 22);
+        camera.lookAt(0, 0, 0);
 
-        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        // alpha: true 讓背景完全透明，透出後鏡頭畫面
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
         renderer.setSize(window.innerWidth, window.innerHeight);
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-        renderer.shadowMap.enabled = true;
-        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.setClearColor(0x000000, 0);
         container.appendChild(renderer.domElement);
 
-        const controls = new OrbitControls(camera, renderer.domElement);
-        controls.enableDamping = true;
-        controls.dampingFactor = 0.06;
-        controls.maxPolarAngle = Math.PI / 2.1;
-        controls.minDistance = 6;
-        controls.maxDistance = 42;
-
         // 燈光
-        scene.add(new THREE.HemisphereLight(0xffffff, 0x4b6a4f, 0.85));
-        const dirLight = new THREE.DirectionalLight(0xfff7e6, 1.1);
-        dirLight.position.set(16, 22, 14);
-        dirLight.castShadow = true;
-        dirLight.shadow.mapSize.set(2048, 2048);
-        const d = 18;
-        dirLight.shadow.camera.left = -d;
-        dirLight.shadow.camera.right = d;
-        dirLight.shadow.camera.top = d;
-        dirLight.shadow.camera.bottom = -d;
+        scene.add(new THREE.HemisphereLight(0xffffff, 0x3b4d3f, 1.1));
+        const dirLight = new THREE.DirectionalLight(0xfff7e6, 1.2);
+        dirLight.position.set(10, 18, 12);
         scene.add(dirLight);
 
-        // 頭前溪
-        const river = new THREE.Mesh(
-            new THREE.PlaneGeometry(90, 90, 32, 32),
-            new THREE.MeshStandardMaterial({ color: 0x3898c4, transparent: true, opacity: 0.86, roughness: 0.25 })
-        );
-        river.rotation.x = -Math.PI / 2;
-        river.position.y = targetRiverY;
-        river.receiveShadow = true;
-        scene.add(river);
+        // 把整個舊港島放進一個 Group，方便手勢直接旋轉它
+        const islandGroup = new THREE.Group();
+        islandGroup.rotation.set(0.35, -0.4, 0);
+        scene.add(islandGroup);
 
-        const bed = new THREE.Mesh(
-            new THREE.PlaneGeometry(90, 90),
-            new THREE.MeshStandardMaterial({ color: 0x3b5f66, roughness: 1 })
-        );
-        bed.rotation.x = -Math.PI / 2;
-        bed.position.y = -0.35;
-        scene.add(bed);
+        // 狀態參數
+        let targetRiverY = 0.05;
+        let targetPondY = 0.25;
+        let targetGateY = 1.3;
+
+        // 頭前溪底座（半透明圓盤，更有 AR 浮空展示感）
+        const riverMat = new THREE.MeshStandardMaterial({
+            color: 0x3898c4,
+            transparent: true,
+            opacity: 0.72,
+            roughness: 0.2
+        });
+        const river = new THREE.Mesh(new THREE.CylinderGeometry(10.5, 10.5, 0.3, 40), riverMat);
+        river.position.y = targetRiverY;
+        islandGroup.add(river);
 
         // 舊港島主體
         const islandShape = new THREE.Shape();
@@ -511,9 +264,7 @@
         );
         island.rotation.x = Math.PI / 2;
         island.position.y = 0.85;
-        island.receiveShadow = true;
-        island.castShadow = true;
-        scene.add(island);
+        islandGroup.add(island);
 
         // 環島護岸
         const leveePoints = islandShape.getPoints(48).map(p => new THREE.Vector3(p.x, 1.05, p.y));
@@ -523,8 +274,7 @@
         );
         levee.scale.set(1, 0.65, 1);
         levee.position.y = 0.42;
-        levee.castShadow = levee.receiveShadow = true;
-        scene.add(levee);
+        islandGroup.add(levee);
 
         // 調節池
         const pondBasin = new THREE.Mesh(
@@ -533,16 +283,15 @@
         );
         pondBasin.scale.set(1.25, 1, 0.95);
         pondBasin.position.set(-3.6, 0.72, -3.5);
-        pondBasin.receiveShadow = true;
-        scene.add(pondBasin);
+        islandGroup.add(pondBasin);
 
         const pondWater = new THREE.Mesh(
             new THREE.CylinderGeometry(2.45, 2.1, 0.6, 24),
-            new THREE.MeshStandardMaterial({ color: 0x22a6b3, transparent: true, opacity: 0.82, roughness: 0.2 })
+            new THREE.MeshStandardMaterial({ color: 0x22a6b3, transparent: true, opacity: 0.85, roughness: 0.2 })
         );
         pondWater.scale.set(1.22, 1, 0.92);
         pondWater.position.set(-3.6, targetPondY + 0.32, -3.5);
-        scene.add(pondWater);
+        islandGroup.add(pondWater);
 
         // 堤後排水溝
         const drain = new THREE.Mesh(
@@ -551,7 +300,7 @@
         );
         drain.position.set(-1.6, 0.9, 0.2);
         drain.rotation.y = 0.42;
-        scene.add(drain);
+        islandGroup.add(drain);
 
         // 2 座防潮閘門
         const gates = [];
@@ -573,310 +322,208 @@
             door.position.set(0, 1.15, 0);
             gates.push(door);
             frame.add(leftP, rightP, topBeam, door);
-            scene.add(frame);
+            islandGroup.add(frame);
         });
 
-        // 建築物
+        // 建築物（安瀾宮、島港豐巢、聚落）
         function addBuilding(x, z, w, h, d, color, roofColor) {
-            const base = new THREE.Mesh(
-                new THREE.BoxGeometry(w, h, d),
-                new THREE.MeshStandardMaterial({ color, roughness: 0.7 })
-            );
+            const base = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color, roughness: 0.7 }));
             base.position.set(x, 0.85 + h / 2, z);
-            base.castShadow = base.receiveShadow = true;
-            scene.add(base);
-            const roof = new THREE.Mesh(
-                new THREE.ConeGeometry(Math.max(w, d) * 0.78, h * 0.55, 4),
-                new THREE.MeshStandardMaterial({ color: roofColor, roughness: 0.6 })
-            );
+            islandGroup.add(base);
+            const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.78, h * 0.55, 4), new THREE.MeshStandardMaterial({ color: roofColor, roughness: 0.6 }));
             roof.position.set(x, 0.85 + h + h * 0.25, z);
             roof.rotation.y = Math.PI / 4;
-            roof.castShadow = true;
-            scene.add(roof);
+            islandGroup.add(roof);
         }
         addBuilding(2.5, 1.0, 1.6, 1.0, 1.4, 0xfef3c7, 0xdc2626);
         addBuilding(1.5, 4.2, 1.5, 0.85, 1.2, 0xe7d3b3, 0x0f766e);
         addBuilding(4.2, -0.5, 1.0, 0.7, 1.0, 0xf8fafc, 0x94a3b8);
         addBuilding(3.8, 2.2, 1.1, 0.9, 1.0, 0xf1f5f9, 0xb45309);
-        addBuilding(0.8, 2.0, 0.9, 0.65, 1.1, 0xfef9c3, 0x64748b);
-        addBuilding(4.6, 3.6, 1.0, 0.75, 0.9, 0xe2e8f0, 0x475569);
-
-        // 賞夕平台
-        const deck = new THREE.Mesh(
-            new THREE.BoxGeometry(2.0, 0.16, 1.5),
-            new THREE.MeshStandardMaterial({ color: 0xa16207, roughness: 0.85 })
-        );
-        deck.position.set(-5.8, 1.15, -7.2);
-        deck.rotation.y = 0.6;
-        scene.add(deck);
 
         // 舊港大橋
-        const bridgeDeck = new THREE.Mesh(
-            new THREE.BoxGeometry(10.5, 0.25, 1.8),
-            new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.6 })
-        );
-        bridgeDeck.position.set(8.2, 1.75, 4.8);
+        const bridgeDeck = new THREE.Mesh(new THREE.BoxGeometry(10.0, 0.25, 1.6), new THREE.MeshStandardMaterial({ color: 0x94a3b8 }));
+        bridgeDeck.position.set(7.6, 1.7, 4.5);
         bridgeDeck.rotation.y = -0.35;
-        scene.add(bridgeDeck);
-        for (let i = -2; i <= 2; i++) {
-            const pier = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.22, 0.28, 2.4, 8),
-                new THREE.MeshStandardMaterial({ color: 0x64748b })
-            );
-            pier.position.set(8.2 + i * 2.1, 0.6, 4.8 + i * 0.76);
-            scene.add(pier);
-        }
-
-        // 樹木
-        [[-5.8, -4.6], [-5.2, -5.8], [-2.0, -5.9], [-1.0, -4.2], [-5.5, -1.2], [-3.8, 2.4], [-2.5, 4.5], [0.2, -2.5], [5.5, -2.8], [5.8, -1.2]].forEach(([x, z], i) => {
-            const s = 0.8 + (i % 3) * 0.22;
-            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.08 * s, 0.12 * s, 0.55 * s, 6), new THREE.MeshStandardMaterial({ color: 0x78350f }));
-            trunk.position.set(x, 0.85 + 0.25 * s, z);
-            const foliage = new THREE.Mesh(new THREE.DodecahedronGeometry(0.45 * s, 0), new THREE.MeshStandardMaterial({ color: 0x2f855a, roughness: 0.8 }));
-            foliage.position.set(x, 0.85 + 0.72 * s, z);
-            scene.add(trunk, foliage);
-        });
+        islandGroup.add(bridgeDeck);
 
         // 降雨粒子
-        const rainCount = 900;
+        const rainCount = 600;
         const rainGeo = new THREE.BufferGeometry();
         const rainPositions = new Float32Array(rainCount * 3);
         for (let i = 0; i < rainCount; i++) {
-            rainPositions[i * 3] = (Math.random() - 0.5) * 34;
-            rainPositions[i * 3 + 1] = Math.random() * 16;
-            rainPositions[i * 3 + 2] = (Math.random() - 0.5) * 34;
+            rainPositions[i * 3] = (Math.random() - 0.5) * 20;
+            rainPositions[i * 3 + 1] = Math.random() * 12;
+            rainPositions[i * 3 + 2] = (Math.random() - 0.5) * 20;
         }
         rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
-        const rain = new THREE.Points(rainGeo, new THREE.PointsMaterial({ color: 0xbae6fd, size: 0.12, transparent: true, opacity: 0.75 }));
+        const rain = new THREE.Points(rainGeo, new THREE.PointsMaterial({ color: 0xbae6fd, size: 0.14, transparent: true, opacity: 0.85 }));
         rain.visible = false;
-        scene.add(rain);
+        islandGroup.add(rain);
 
-        // === UI 控制 ===
-        const panel = document.getElementById('landmarks-panel');
-        const infoTitle = document.getElementById('info-title');
-        const infoDesc = document.getElementById('info-desc');
-        const infoBadge = document.getElementById('info-badge');
-        let camGoalPos = null;
-        let camGoalTarget = null;
-
-        function setMode(modeKey) {
-            if (currentMode === modeKey) return;
-            currentMode = modeKey;
-            const m = MODES[modeKey];
-            document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === modeKey));
-            targetRiverY = m.riverY;
-            targetPondY = m.pondY;
-            targetGateY = m.gateClosed ? 0.55 : 1.35;
-            targetSky.setHex(m.sky);
-            rain.visible = m.rain;
-            infoTitle.textContent = m.label;
-            infoDesc.textContent = m.msg;
-            infoBadge.textContent = `目前狀態：${m.label}`;
-        }
-
-        LANDMARKS.forEach(lm => {
-            const btn = document.createElement('button');
-            btn.className = 'landmark-btn';
-            btn.textContent = lm.label;
-            btn.addEventListener('click', () => {
-                document.querySelectorAll('.landmark-btn').forEach(b => b.classList.remove('active'));
-                btn.classList.add('active');
-                infoTitle.textContent = lm.label;
-                infoDesc.textContent = lm.desc;
-                camGoalPos = new THREE.Vector3(...lm.cam);
-                camGoalTarget = new THREE.Vector3(...lm.pos);
-            });
-            panel.appendChild(btn);
-        });
+        // === 2. 天氣情境切換 ===
+        const modePill = document.getElementById('mode-pill');
+        const MODES = {
+            sunny: { label: '☀️ 晴天', riverY: 0.05, pondY: 0.25, gateY: 1.35, rain: false },
+            storm: { label: '🌧️ 暴雨漲潮', riverY: 0.65, pondY: 0.78, gateY: 0.55, rain: true },
+            drain: { label: '🌤️ 退潮放水', riverY: 0.12, pondY: 0.42, gateY: 1.35, rain: false }
+        };
 
         document.querySelectorAll('.mode-btn').forEach(btn => {
-            btn.addEventListener('click', () => setMode(btn.dataset.mode));
+            btn.addEventListener('click', () => {
+                const m = MODES[btn.dataset.mode];
+                document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                targetRiverY = m.riverY;
+                targetPondY = m.pondY;
+                targetGateY = m.gateY;
+                rain.visible = m.rain;
+                modePill.textContent = m.label;
+            });
         });
 
-        // === AI 手勢辨識整合（保留你的 detectGesture 邏輯） ===
-        const camToggleBtn = document.getElementById('cam-toggle-btn');
-        const camView = document.getElementById('cam-view');
-        const camVideo = document.getElementById('cam-video');
-        const camOverlay = document.getElementById('cam-overlay');
-        const overlayCtx = camOverlay.getContext('2d');
-        const gestureStatus = document.getElementById('gesture-status');
+        // === 3. 觸控備用旋轉（方便沒有手勢時也能單指轉） ===
+        let isTouching = false, lastTouchX = 0, lastTouchY = 0;
+        renderer.domElement.addEventListener('pointerdown', e => {
+            isTouching = true; lastTouchX = e.clientX; lastTouchY = e.clientY;
+        });
+        window.addEventListener('pointermove', e => {
+            if (!isTouching) return;
+            islandGroup.rotation.y += (e.clientX - lastTouchX) * 0.008;
+            islandGroup.rotation.x = Math.max(-0.6, Math.min(1.3, islandGroup.rotation.x + (e.clientY - lastTouchY) * 0.006));
+            lastTouchX = e.clientX; lastTouchY = e.clientY;
+        });
+        window.addEventListener('pointerup', () => isTouching = false);
 
-        let camActive = false;
-        let handPoseModel = null;
-        let stream = null;
-        let lastGesture = "";
-        let handTargetAngle = null; // 由手掌左右位置控制 3D 鏡頭角度
+        // === 4. 後鏡頭 AR + AI 捏合（食指＋大拇指）手勢偵測 ===
+        const video = document.getElementById('ar-video');
+        const handCanvas = document.getElementById('hand-canvas');
+        const ctx = handCanvas.getContext('2d');
+        const pinchStatus = document.getElementById('pinch-status');
+        const startOverlay = document.getElementById('start-overlay');
+        const startBtn = document.getElementById('start-ar-btn');
+
+        let isPinching = false;
+        let prevPinchX = null;
+        let prevPinchY = null;
 
         function getDist(a, b) {
             return Math.hypot(a.x - b.x, a.y - b.y);
         }
 
-        function detectGesture(hand) {
+        function gotHands(results) {
+            handCanvas.width = window.innerWidth;
+            handCanvas.height = window.innerHeight;
+            ctx.clearRect(0, 0, handCanvas.width, handCanvas.height);
+
+            if (!results || results.length === 0) {
+                isPinching = false;
+                prevPinchX = prevPinchY = null;
+                pinchStatus.textContent = '🤏 將手放到後鏡頭前';
+                pinchStatus.classList.remove('pinching');
+                return;
+            }
+
+            const hand = results[0];
             const wrist = hand.wrist;
             const middleBase = hand.middle_finger_mcp;
             const thumbTip = hand.thumb_tip;
             const indexTip = hand.index_finger_tip;
-            const middleTip = hand.middle_finger_tip;
-            const ringTip = hand.ring_finger_tip;
-            const pinkyTip = hand.pinky_finger_tip;
+
+            // 換算成螢幕比例座標（後鏡頭不水平翻轉）
+            const vw = video.videoWidth || 640;
+            const vh = video.videoHeight || 480;
+            const sx = handCanvas.width / vw;
+            const sy = handCanvas.height / vh;
 
             const palmSize = getDist(wrist, middleBase);
-            const thumbDist = getDist(wrist, thumbTip);
-            const indexDist = getDist(wrist, indexTip);
-            const middleDist = getDist(wrist, middleTip);
-            const ringDist = getDist(wrist, ringTip);
-            const pinkyDist = getDist(wrist, pinkyTip);
+            const pinchDist = getDist(thumbTip, indexTip);
+            const pinchNow = pinchDist < palmSize * 0.48; // 食指與大拇指碰到
 
-            const fourFingersOpen =
-                indexDist > palmSize * 1.6 &&
-                middleDist > palmSize * 1.6 &&
-                ringDist > palmSize * 1.6 &&
-                pinkyDist > palmSize * 1.6;
+            // 算出捏合點中心座標
+            const cx = ((thumbTip.x + indexTip.x) / 2) * sx;
+            const cy = ((thumbTip.y + indexTip.y) / 2) * sy;
 
-            const fourFingersClosed =
-                indexDist < palmSize * 1.35 &&
-                middleDist < palmSize * 1.35 &&
-                ringDist < palmSize * 1.35 &&
-                pinkyDist < palmSize * 1.35;
+            // 在畫面上畫出食指與大拇指連線指示
+            ctx.beginPath();
+            ctx.arc(thumbTip.x * sx, thumbTip.y * sy, 10, 0, Math.PI * 2);
+            ctx.arc(indexTip.x * sx, indexTip.y * sy, 10, 0, Math.PI * 2);
+            ctx.fillStyle = pinchNow ? '#00f5ff' : 'rgba(255, 255, 255, 0.7)';
+            ctx.fill();
 
-            const isThumbUp =
-                thumbDist > palmSize * 1.3 &&
-                thumbTip.y < indexTip.y &&
-                thumbTip.y < middleTip.y;
+            if (pinchNow) {
+                ctx.beginPath();
+                ctx.arc(cx, cy, 18, 0, Math.PI * 2);
+                ctx.strokeStyle = '#00f5ff';
+                ctx.lineWidth = 4;
+                ctx.stroke();
 
-            if (fourFingersOpen && thumbDist > palmSize * 1.3) return "張開手掌";
-            if (fourFingersClosed && isThumbUp) return "比讚";
-            if (fourFingersClosed) return "握拳";
-            return "其他動作";
-        }
+                pinchStatus.textContent = '✨ 捏合抓取中！移動旋轉模型';
+                pinchStatus.classList.add('pinching');
 
-        function gotHands(results) {
-            if (!camActive) return;
-            camOverlay.width = camVideo.videoWidth || 320;
-            camOverlay.height = camVideo.videoHeight || 240;
-            overlayCtx.clearRect(0, 0, camOverlay.width, camOverlay.height);
-
-            if (results && results.length > 0) {
-                const hand = results[0];
-
-                // 畫出 21 個關鍵點
-                overlayCtx.fillStyle = '#00ff78';
-                for (const kp of hand.keypoints) {
-                    overlayCtx.beginPath();
-                    overlayCtx.arc(kp.x, kp.y, 4, 0, Math.PI * 2);
-                    overlayCtx.fill();
+                if (isPinching && prevPinchX !== null) {
+                    const dx = cx - prevPinchX;
+                    const dy = cy - prevPinchY;
+                    islandGroup.rotation.y += dx * 0.012;
+                    islandGroup.rotation.x = Math.max(-0.5, Math.min(1.25, islandGroup.rotation.x + dy * 0.009));
                 }
-
-                // 用手掌中心左右位置控制 3D 小島水平旋轉
-                const palmX = hand.middle_finger_mcp.x / camOverlay.width; // 0 ~ 1
-                handTargetAngle = (0.5 - palmX) * Math.PI * 1.8;
-
-                const g = detectGesture(hand);
-                if (g !== lastGesture) {
-                    lastGesture = g;
-                    gestureStatus.textContent = `偵測到：${g}`;
-                    if (g === "張開手掌") setMode("sunny");
-                    else if (g === "握拳") setMode("storm");
-                    else if (g === "比讚") setMode("drain");
-                }
+                prevPinchX = cx;
+                prevPinchY = cy;
+                isPinching = true;
             } else {
-                handTargetAngle = null;
-                if (lastGesture !== "未偵測到手掌") {
-                    lastGesture = "未偵測到手掌";
-                    gestureStatus.textContent = "未偵測到手掌";
-                }
+                pinchStatus.textContent = '🤏 捏合食指與拇指來旋轉';
+                pinchStatus.classList.remove('pinching');
+                isPinching = false;
+                prevPinchX = prevPinchY = null;
             }
         }
 
-        camToggleBtn.addEventListener('click', async () => {
-            if (camActive) {
-                camActive = false;
-                handTargetAngle = null;
-                if (handPoseModel && handPoseModel.detectStop) handPoseModel.detectStop();
-                if (stream) stream.getTracks().forEach(t => t.stop());
-                camView.classList.remove('active');
-                camToggleBtn.textContent = '開啟鏡頭';
-                camToggleBtn.classList.remove('off');
-                gestureStatus.textContent = '已關閉鏡頭';
-                return;
-            }
-
+        startBtn.addEventListener('click', async () => {
+            startBtn.textContent = '啟動中...';
             try {
-                gestureStatus.textContent = '正在啟動鏡頭與 AI...';
-                stream = await navigator.mediaDevices.getUserMedia({
-                    video: { facingMode: 'user', width: 320, height: 240 },
+                // 開啟手機「後鏡頭」
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 480 } },
                     audio: false
                 });
-                camVideo.srcObject = stream;
-                await camVideo.play();
-                camView.classList.add('active');
-                camActive = true;
-                camToggleBtn.textContent = '關閉鏡頭';
-                camToggleBtn.classList.add('off');
+                video.srcObject = stream;
+                await video.play();
+                startOverlay.style.display = 'none';
 
-                if (!handPoseModel) {
-                    handPoseModel = await ml5.handPose();
-                }
-                handPoseModel.detectStart(camVideo, gotHands);
-                gestureStatus.textContent = 'AI 已啟動！請比手勢';
+                pinchStatus.textContent = '載入 AI 手勢模型中...';
+                const handPose = await ml5.handPose();
+                handPose.detectStart(video, gotHands);
+                pinchStatus.textContent = '🤏 將手放到後鏡頭前';
             } catch (err) {
                 console.error(err);
-                gestureStatus.textContent = '無法開啟鏡頭（請用 HTTPS 並允許權限）';
+                startBtn.textContent = '啟動失敗，請允許相機權限並使用 HTTPS';
             }
         });
 
-        // === 視窗縮放與動畫 ===
         window.addEventListener('resize', () => {
             camera.aspect = window.innerWidth / window.innerHeight;
             camera.updateProjectionMatrix();
             renderer.setSize(window.innerWidth, window.innerHeight);
         });
 
-        controls.addEventListener('start', () => {
-            camGoalPos = null;
-            camGoalTarget = null;
-        });
-
+        // === 5. 動畫迴圈 ===
         const clock = new THREE.Clock();
         function animate() {
             requestAnimationFrame(animate);
             const t = clock.getElapsedTime();
 
-            river.position.y += (targetRiverY + Math.sin(t * 1.8) * 0.025 - river.position.y) * 0.04;
-            pondWater.position.y += ((targetPondY + 0.32) - pondWater.position.y) * 0.04;
-            gates.forEach(g => g.position.y += (targetGateY - g.position.y) * 0.05);
-
-            scene.background.lerp(targetSky, 0.04);
-            scene.fog.color.lerp(targetSky, 0.04);
+            river.position.y += (targetRiverY + Math.sin(t * 1.8) * 0.02 - river.position.y) * 0.05;
+            pondWater.position.y += ((targetPondY + 0.32) - pondWater.position.y) * 0.05;
+            gates.forEach(g => g.position.y += (targetGateY - g.position.y) * 0.06);
 
             if (rain.visible) {
                 const posArr = rain.geometry.attributes.position.array;
                 for (let i = 0; i < rainCount; i++) {
-                    posArr[i * 3 + 1] -= 0.38;
-                    if (posArr[i * 3 + 1] < 0) posArr[i * 3 + 1] = 16;
+                    posArr[i * 3 + 1] -= 0.35;
+                    if (posArr[i * 3 + 1] < 0) posArr[i * 3 + 1] = 12;
                 }
                 rain.geometry.attributes.position.needsUpdate = true;
             }
 
-            // 若手勢正在控制旋轉，平滑繞著小島中心轉動
-            if (handTargetAngle !== null && !camGoalPos) {
-                const radius = Math.hypot(camera.position.x - controls.target.x, camera.position.z - controls.target.z);
-                const goalX = controls.target.x + Math.sin(handTargetAngle) * radius;
-                const goalZ = controls.target.z + Math.cos(handTargetAngle) * radius;
-                camera.position.x += (goalX - camera.position.x) * 0.08;
-                camera.position.z += (goalZ - camera.position.z) * 0.08;
-            }
-
-            if (camGoalPos && camGoalTarget) {
-                camera.position.lerp(camGoalPos, 0.06);
-                controls.target.lerp(camGoalTarget, 0.06);
-                if (camera.position.distanceTo(camGoalPos) < 0.15) {
-                    camGoalPos = null;
-                    camGoalTarget = null;
-                }
-            }
-
-            controls.update();
             renderer.render(scene, camera);
         }
         animate();
