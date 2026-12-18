@@ -39,6 +39,11 @@ const rimLight = new THREE.DirectionalLight(0xbae6fd, 0.45);
 rimLight.position.set(-14, 10, -14);
 scene.add(rimLight);
 
+// 底部補光（翻看島底時不會一片死黑）
+const bottomLight = new THREE.DirectionalLight(0xdbeafe, 0.75);
+bottomLight.position.set(0, -18, 6);
+scene.add(bottomLight);
+
 // === 舊港島模型群組 ===
 const islandGroup = new THREE.Group();
 const defaultRotX = 0.58;
@@ -51,15 +56,64 @@ let targetPondY = 0.25;
 let targetGateY = 1.32;
 let targetCloudColor = new THREE.Color(0xffffff);
 
-// === A. 精緻分層底座（沙土層＋河床層） ===
+// === A. 精緻浮空島底部（地質分層＋含水層＋倒錐岩盤＋樹根） ===
+// 1. 上層砂土層
 const baseSoil = new THREE.Mesh(
-    new THREE.CylinderGeometry(10.6, 10.2, 0.9, 48),
+    new THREE.CylinderGeometry(10.6, 10.0, 0.9, 48),
     new THREE.MeshStandardMaterial({ color: 0x8d6e63, roughness: 0.95 })
 );
 baseSoil.position.y = -0.75;
 baseSoil.receiveShadow = true;
 islandGroup.add(baseSoil);
 
+// 2. 地下滲透含水層（發光半透明藍，呼應調節池功能！）
+const aquifer = new THREE.Mesh(
+    new THREE.CylinderGeometry(9.95, 8.8, 0.85, 40),
+    new THREE.MeshStandardMaterial({
+        color: 0x0ea5e9,
+        emissive: 0x0369a1,
+        emissiveIntensity: 0.25,
+        transparent: true,
+        opacity: 0.72,
+        roughness: 0.25
+    })
+);
+aquifer.position.y = -1.62;
+islandGroup.add(aquifer);
+
+// 3. 深層礫石與岩盤（倒錐形沖積沙洲底）
+const bedrock = new THREE.Mesh(
+    new THREE.CylinderGeometry(8.7, 2.2, 2.6, 18),
+    new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.95, flatShading: true })
+);
+bedrock.position.y = -3.35;
+islandGroup.add(bedrock);
+
+// 4. 鑲嵌在底部的立體卵石塊（增加浮空島層次感）
+const underRockMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.9, flatShading: true });
+[
+    [3.2, -2.9, 2.1, 1.3], [-3.8, -3.1, -1.5, 1.4], [0.5, -4.5, 1.2, 1.6],
+    [-2.2, -2.7, 3.6, 1.1], [4.5, -2.6, -2.4, 1.2], [-1.0, -3.4, -4.2, 1.3]
+].forEach(([x, y, z, s]) => {
+    const stone = new THREE.Mesh(new THREE.DodecahedronGeometry(s * 0.7, 0), underRockMat);
+    stone.position.set(x, y, z);
+    stone.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
+    islandGroup.add(stone);
+});
+
+// 5. 穿出岩盤的紅樹林氣生根／主根（超級有教育感）
+const rootMat = new THREE.MeshStandardMaterial({ color: 0x5d4037, roughness: 0.9 });
+[
+    [-4.2, -2.2, -3.1, 0.3], [-3.4, -2.4, -3.8, -0.2],
+    [2.1, -2.5, 1.6, 0.25], [0.2, -3.8, -0.6, -0.15]
+].forEach(([x, y, z, tilt]) => {
+    const root = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.04, 2.6, 6), rootMat);
+    root.position.set(x, y - 0.8, z);
+    root.rotation.set(tilt, 0, tilt * 1.2);
+    islandGroup.add(root);
+});
+
+// 6. 底座外圈裝飾白框
 const baseBorder = new THREE.Mesh(
     new THREE.TorusGeometry(10.6, 0.16, 12, 64),
     new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.6 })
@@ -454,7 +508,7 @@ renderer.domElement.addEventListener('touchstart', e => {
 renderer.domElement.addEventListener('touchmove', e => {
     if (e.touches.length === 1 && isDragging) {
         islandGroup.rotation.y += (e.touches[0].clientX - lastX) * 0.008;
-        islandGroup.rotation.x = Math.max(-0.4, Math.min(1.35, islandGroup.rotation.x + (e.touches[0].clientY - lastY) * 0.006));
+        islandGroup.rotation.x = Math.max(-1.5, Math.min(1.45, islandGroup.rotation.x + (e.touches[0].clientY - lastY) * 0.006));
         lastX = e.touches[0].clientX; lastY = e.touches[0].clientY;
     } else if (e.touches.length === 2 && initialPinchDist !== null) {
         const newDist = Math.hypot(
@@ -474,7 +528,7 @@ renderer.domElement.addEventListener('pointerdown', e => {
 window.addEventListener('pointermove', e => {
     if (e.pointerType === 'mouse' && isDragging) {
         islandGroup.rotation.y += (e.clientX - lastX) * 0.008;
-        islandGroup.rotation.x = Math.max(-0.4, Math.min(1.35, islandGroup.rotation.x + (e.clientY - lastY) * 0.006));
+        islandGroup.rotation.x = Math.max(-1.5, Math.min(1.45, islandGroup.rotation.x + (e.clientY - lastY) * 0.006));
         lastX = e.clientX; lastY = e.clientY;
     }
 });
@@ -564,7 +618,7 @@ function drawAndControlHand(results) {
 
         if (isPinching && prevPinchX !== null) {
             islandGroup.rotation.y += (cx - prevPinchX) * 0.012;
-            islandGroup.rotation.x = Math.max(-0.4, Math.min(1.35, islandGroup.rotation.x + (cy - prevPinchY) * 0.009));
+            islandGroup.rotation.x = Math.max(-1.5, Math.min(1.45, islandGroup.rotation.x + (cy - prevPinchY) * 0.009));
         }
         prevPinchX = cx; prevPinchY = cy; isPinching = true;
     } else {
