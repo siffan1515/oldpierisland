@@ -4,8 +4,6 @@
     --glass-border: rgba(255, 255, 255, 0.22);
     --accent: #38bdf8;
     --accent-strong: #0284c7;
-    --danger: #f59e0b;
-    --safe: #10b981;
     --text-main: #f8fafc;
     --text-sub: #cbd5e1;
 }
@@ -44,6 +42,14 @@ body {
     width: 100vw;
     height: 100vh;
     z-index: 2;
+}
+
+#three-container canvas {
+    cursor: grab;
+}
+
+#three-container canvas:active {
+    cursor: grabbing;
 }
 
 #hand-canvas {
@@ -186,6 +192,33 @@ body {
     background: #2dd4bf;
 }
 
+/* 電腦版快捷鍵提示（手機隱藏） */
+.desktop-hints {
+    display: none;
+    flex-direction: column;
+    gap: 4px;
+    background: rgba(15, 23, 42, 0.56);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid var(--glass-border);
+    border-radius: 12px;
+    padding: 8px 12px;
+    font-size: 11.5px;
+    color: #e2e8f0;
+}
+
+.desktop-hints kbd {
+    display: inline-block;
+    background: rgba(255, 255, 255, 0.18);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 4px;
+    padding: 0 5px;
+    font-size: 11px;
+    font-family: inherit;
+    font-weight: 700;
+    color: #fff;
+}
+
 /* === 右側縮放工具列 === */
 .zoom-toolbar {
     position: fixed;
@@ -222,6 +255,10 @@ body {
     transition: transform 0.15s, background 0.2s;
 }
 
+.zoom-toolbar button:hover {
+    background: rgba(56, 189, 248, 0.45);
+}
+
 .zoom-toolbar button:active {
     transform: scale(0.9);
     background: var(--accent-strong);
@@ -253,6 +290,11 @@ body {
     align-items: center;
     gap: 8px;
     z-index: 15;
+    pointer-events: none;
+}
+
+.hud-bottom>* {
+    pointer-events: auto;
 }
 
 /* 可收合地標解說卡片 */
@@ -304,6 +346,10 @@ body {
     cursor: pointer;
 }
 
+.close-sheet-btn:hover {
+    background: rgba(255, 255, 255, 0.28);
+}
+
 .info-sheet p {
     font-size: 13px;
     line-height: 1.55;
@@ -317,7 +363,7 @@ body {
     width: 100%;
     max-width: 480px;
     overflow-x: auto;
-    padding: 2px 2px;
+    padding: 2px;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
 }
@@ -339,6 +385,10 @@ body {
     border-radius: 999px;
     cursor: pointer;
     transition: all 0.2s;
+}
+
+.lm-chip:hover {
+    border-color: rgba(255, 255, 255, 0.55);
 }
 
 .lm-chip.active {
@@ -373,6 +423,10 @@ body {
     cursor: pointer;
     white-space: nowrap;
     transition: all 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mode-btn:hover {
+    color: #fff;
 }
 
 .mode-btn.active {
@@ -515,6 +569,10 @@ body.desktop-mode .meter-track {
     width: 100%;
     flex: 1;
     height: 10px;
+}
+
+body.desktop-mode .desktop-hints {
+    display: flex;
 }
 
 body.desktop-mode .info-sheet {

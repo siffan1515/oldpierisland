@@ -1,40 +1,131 @@
 import * as THREE from 'three';
 
-// === 0. 智慧自動識別裝置（免手動切換，自動套用最適合的版本） ===
+// === 0. 全域設定與統一狀態 ===
+const CONFIG = {
+    minDist: 18,
+    maxDist: 65,
+    minRotX: -1.5,
+    maxRotX: 1.45,
+    defaultRot: { x: 0.58, y: 0.55 },
+    desktopDist: 28,
+    mobilePortraitDist: 44,
+    mobileLandscapeDist: 28
+};
+
+const MODES = {
+    sunny: {
+        riverY: 0.08, pondY: 0.25, gateY: 1.32, rain: false, cloud: 0xffffff,
+        riverPct: '24%', pondPct: '32%', gateText: '閘門：開啟排水', gateClosed: false
+    },
+    storm: {
+        riverY: 0.68, pondY: 0.78, gateY: 0.52, rain: true, cloud: 0x64748b,
+        riverPct: '92%', pondPct: '86%', gateText: '🔒 閘門：關閉防倒灌', gateClosed: true
+    },
+    drain: {
+        riverY: 0.14, pondY: 0.42, gateY: 1.32, rain: false, cloud: 0xe2e8f0,
+        riverPct: '35%', pondPct: '55%', gateText: '閘門：開啟放水', gateClosed: false
+    }
+};
+
+const LANDMARKS = [
+    {
+        id: 'pond',
+        chip: '💧 調節池',
+        title: '💧 調節池（生態滲透池）',
+        rot: { x: 0.72, y: 0.75 },
+        desc: '舊港島的「超級大海綿」！晴天是招潮蟹與水筆仔的生態小公園；暴雨漲潮時會把雨水裝進來排隊，等退潮再放回頭前溪。'
+    },
+    {
+        id: 'gates',
+        chip: '🚪 防潮閘門',
+        title: '🚪 防潮閘門（2 座）',
+        rot: { x: 0.45, y: 1.35 },
+        desc: '守在排水出口的「單向防盜門」！外河漲潮時水壓會把門壓緊關閉、防止倒灌；退潮時則會自動打開排水。'
+    },
+    {
+        id: 'drain',
+        chip: '〰️ 堤後排水',
+        title: '〰️ 堤後排水溝（340m）',
+        rot: { x: 0.85, y: 0.25 },
+        desc: '緊貼在環島護岸內側的「排水高速公路」，負責收集島上居民的雨水，引導到調節池或防潮閘門。'
+    },
+    {
+        id: 'temple',
+        chip: '⛩️ 安瀾宮',
+        title: '⛩️ 安瀾宮',
+        rot: { x: 0.55, y: -0.65 },
+        desc: '舊港里的信仰中心，廟名「安瀾」代表居民祈求風平浪靜、出入平安的心願。'
+    },
+    {
+        id: 'bridge',
+        chip: '🌉 舊港大橋',
+        title: '🌉 舊港大橋',
+        rot: { x: 0.5, y: -1.15 },
+        desc: '連接舊港島與新竹市區的重要橋樑，站在橋上就能看見頭前溪奔流入海的景色！'
+    }
+];
+
 function detectBestMode() {
     const ua = navigator.userAgent;
-    const isTouchDevice = navigator.maxTouchPoints > 0 || 'ontouchstart' in window;
-    const isPhoneUA = /Android|iPhone|iPod|Mobile/i.test(ua);
-    // 相容新版 iPadOS（偽裝成 Macintosh 但具備多點觸控）
-    const isIPad = /iPad/i.test(ua) || (ua.includes('Macintosh') && isTouchDevice);
-    const isSmallScreen = window.innerWidth <= 1024;
-
-    if (isPhoneUA || isIPad || (isTouchDevice && isSmallScreen)) {
-        return 'mobile';
-    }
-    return 'desktop';
+    const isTouch = navigator.maxTouchPoints > 0 || 'ontouchstart' in window;
+    const isPhone = /Android|iPhone|iPod|Mobile/i.test(ua);
+    const isIPad = /iPad/i.test(ua) || (ua.includes('Macintosh') && isTouch);
+    return (isPhone || isIPad || (isTouch && window.innerWidth <= 1024)) ? 'mobile' : 'desktop';
 }
 
-let currentMode = detectBestMode();
-
-// === 1. 根據直式/橫式螢幕自動計算合適的相機距離 ===
-function getDefaultDistance() {
-    if (currentMode === 'desktop') return 28;
-    const isPortrait = window.innerHeight > window.innerWidth;
-    return isPortrait ? 44 : 28;
+function getDefaultDistance(mode = state.deviceMode) {
+    if (mode === 'desktop') return CONFIG.desktopDist;
+    return window.innerHeight > window.innerWidth ? CONFIG.mobilePortraitDist : CONFIG.mobileLandscapeDist;
 }
 
-const container = document.getElementById('three-container');
+const state = {
+    deviceMode: detectBestMode(),
+    camDistance: CONFIG.desktopDist,
+    targetCamDistance: CONFIG.desktopDist,
+    targetRotX: CONFIG.defaultRot.x,
+    targetRotY: CONFIG.defaultRot.y,
+    targetRiverY: MODES.sunny.riverY,
+    targetPondY: MODES.sunny.pondY,
+    targetGateY: MODES.sunny.gateY,
+    targetCloudColor: new THREE.Color(MODES.sunny.cloud),
+    isDragging: false,
+    pointerDownPos: { x: 0, y: 0 },
+    lastPointerPos: { x: 0, y: 0 },
+    initialPinchDist: null,
+    activeLandmarkId: null
+};
+state.camDistance = state.targetCamDistance = getDefaultDistance(state.deviceMode);
+
+// === 1. DOM 參照 ===
+const ui = {
+    container: document.getElementById('three-container'),
+    zoomSlider: document.getElementById('zoom-slider'),
+    zoomInBtn: document.getElementById('zoom-in-btn'),
+    zoomOutBtn: document.getElementById('zoom-out-btn'),
+    resetViewBtn: document.getElementById('reset-view-btn'),
+    riverMeter: document.getElementById('river-meter'),
+    pondMeter: document.getElementById('pond-meter'),
+    gateBadge: document.getElementById('gate-badge'),
+    infoSheet: document.getElementById('info-sheet'),
+    infoTitle: document.getElementById('info-title'),
+    infoDesc: document.getElementById('info-desc'),
+    closeSheetBtn: document.getElementById('close-sheet-btn'),
+    landmarkStrip: document.getElementById('landmark-strip'),
+    video: document.getElementById('ar-video'),
+    handCanvas: document.getElementById('hand-canvas'),
+    pinchStatus: document.getElementById('pinch-status'),
+    pinchText: document.getElementById('pinch-text'),
+    startOverlay: document.getElementById('start-overlay'),
+    startBtn: document.getElementById('start-ar-btn')
+};
+
+function haptic(ms = 18) {
+    if (navigator.vibrate) navigator.vibrate(ms);
+}
+
+// === 2. Three.js 場景與燈光 ===
 const scene = new THREE.Scene();
-
 const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 150);
-let camDistance = getDefaultDistance();
-
-function updateCameraPosition() {
-    camera.position.set(0, camDistance * 0.38, camDistance);
-    camera.lookAt(0, 0, 0);
-}
-updateCameraPosition();
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -42,9 +133,8 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setClearColor(0x000000, 0);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-container.appendChild(renderer.domElement);
+ui.container.appendChild(renderer.domElement);
 
-// === 溫潤日光與柔和陰影 ===
 scene.add(new THREE.HemisphereLight(0xfffdf5, 0x4b6a4f, 1.05));
 const dirLight = new THREE.DirectionalLight(0xfff3d6, 1.35);
 dirLight.position.set(14, 24, 16);
@@ -57,24 +147,32 @@ const rimLight = new THREE.DirectionalLight(0xbae6fd, 0.45);
 rimLight.position.set(-14, 10, -14);
 scene.add(rimLight);
 
-// 底部補光（翻看島底時不會一片死黑）
 const bottomLight = new THREE.DirectionalLight(0xdbeafe, 0.75);
 bottomLight.position.set(0, -18, 6);
 scene.add(bottomLight);
 
-// === 舊港島模型群組 ===
+function updateCameraPosition() {
+    camera.position.set(0, state.camDistance * 0.38, state.camDistance);
+    camera.lookAt(0, 0, 0);
+}
+updateCameraPosition();
+
+// === 3. 舊港島 3D 模型建置 ===
 const islandGroup = new THREE.Group();
-const defaultRotX = 0.58;
-const defaultRotY = 0.55;
-islandGroup.rotation.set(defaultRotX, defaultRotY, 0);
+islandGroup.rotation.set(state.targetRotX, state.targetRotY, 0);
 scene.add(islandGroup);
 
-let targetRiverY = 0.08;
-let targetPondY = 0.25;
-let targetGateY = 1.32;
-let targetCloudColor = new THREE.Color(0xffffff);
+const clickableObjects = [];
+function markClickable(obj, landmarkId) {
+    obj.traverse(child => {
+        if (child.isMesh) {
+            child.userData.landmarkId = landmarkId;
+            clickableObjects.push(child);
+        }
+    });
+}
 
-// === A. 精緻浮空島底部（地質分層＋含水層＋倒錐岩盤＋樹根） ===
+// A. 浮空島底部（地質分層＋含水層＋岩盤＋卵石＋樹根）
 const baseSoil = new THREE.Mesh(
     new THREE.CylinderGeometry(10.6, 10.0, 0.9, 48),
     new THREE.MeshStandardMaterial({ color: 0x8d6e63, roughness: 0.95 })
@@ -86,12 +184,8 @@ islandGroup.add(baseSoil);
 const aquifer = new THREE.Mesh(
     new THREE.CylinderGeometry(9.95, 8.8, 0.85, 40),
     new THREE.MeshStandardMaterial({
-        color: 0x0ea5e9,
-        emissive: 0x0369a1,
-        emissiveIntensity: 0.25,
-        transparent: true,
-        opacity: 0.72,
-        roughness: 0.25
+        color: 0x0ea5e9, emissive: 0x0369a1, emissiveIntensity: 0.25,
+        transparent: true, opacity: 0.72, roughness: 0.25
     })
 );
 aquifer.position.y = -1.62;
@@ -134,20 +228,16 @@ baseBorder.rotation.x = Math.PI / 2;
 baseBorder.position.y = -0.32;
 islandGroup.add(baseBorder);
 
-// === B. 頭前溪（半透明波光水面） ===
-const riverMat = new THREE.MeshStandardMaterial({
-    color: 0x2aa8d8,
-    transparent: true,
-    opacity: 0.78,
-    roughness: 0.15,
-    metalness: 0.2
-});
-const river = new THREE.Mesh(new THREE.CylinderGeometry(10.45, 10.45, 0.35, 48), riverMat);
-river.position.y = targetRiverY;
+// B. 頭前溪
+const river = new THREE.Mesh(
+    new THREE.CylinderGeometry(10.45, 10.45, 0.35, 48),
+    new THREE.MeshStandardMaterial({ color: 0x2aa8d8, transparent: true, opacity: 0.78, roughness: 0.15, metalness: 0.2 })
+);
+river.position.y = state.targetRiverY;
 river.receiveShadow = true;
 islandGroup.add(river);
 
-// === C. 舊港島主體（沙灘底＋翠綠草皮雙層） ===
+// C. 舊港島主體
 const islandShape = new THREE.Shape();
 islandShape.moveTo(-6.2, -7.2);
 islandShape.quadraticCurveTo(-8.2, -2.0, -7.2, 3.0);
@@ -175,7 +265,7 @@ island.receiveShadow = true;
 island.castShadow = true;
 islandGroup.add(island);
 
-// === D. 環島護岸與散步步道 ===
+// D. 環島護岸
 const leveePoints = islandShape.getPoints(48).map(p => new THREE.Vector3(p.x, 1.12, p.y));
 const levee = new THREE.Mesh(
     new THREE.TubeGeometry(new THREE.CatmullRomCurve3(leveePoints, true), 64, 0.36, 8, true),
@@ -186,7 +276,7 @@ levee.position.y = 0.46;
 levee.castShadow = levee.receiveShadow = true;
 islandGroup.add(levee);
 
-// === E. 調節池（生態滲透池＋鵝卵石＋小木棧道） ===
+// E. 調節池（可點擊）
 const pondBasin = new THREE.Mesh(
     new THREE.CylinderGeometry(2.7, 2.05, 0.45, 28),
     new THREE.MeshStandardMaterial({ color: 0x8d7b60, roughness: 1 })
@@ -201,8 +291,10 @@ const pondWater = new THREE.Mesh(
     new THREE.MeshStandardMaterial({ color: 0x1fb6c9, transparent: true, opacity: 0.86, roughness: 0.12, metalness: 0.15 })
 );
 pondWater.scale.set(1.22, 1, 0.92);
-pondWater.position.set(-3.6, targetPondY + 0.35, -3.5);
+pondWater.position.set(-3.6, state.targetPondY + 0.35, -3.5);
 islandGroup.add(pondWater);
+markClickable(pondBasin, 'pond');
+markClickable(pondWater, 'pond');
 
 const rockMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.9 });
 [[-5.8, -3.8], [-5.5, -2.5], [-2.0, -5.0], [-1.3, -3.6], [-4.5, -5.2]].forEach(([x, z], i) => {
@@ -222,7 +314,7 @@ deck.rotation.y = 0.55;
 deck.castShadow = true;
 islandGroup.add(deck);
 
-// === F. 堤後排水溝 ===
+// F. 堤後排水溝（可點擊）
 const drainFrame = new THREE.Mesh(
     new THREE.BoxGeometry(0.88, 0.14, 7.3),
     new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.8 })
@@ -238,8 +330,10 @@ const drainWater = new THREE.Mesh(
 drainWater.position.set(-1.6, 0.98, 0.2);
 drainWater.rotation.y = 0.42;
 islandGroup.add(drainWater);
+markClickable(drainFrame, 'drain');
+markClickable(drainWater, 'drain');
 
-// === G. 2 座防潮閘門 ===
+// G. 2 座防潮閘門（可點擊）
 const gates = [];
 [{ x: -6.9, z: -2.4, rot: 0.15 }, { x: -6.6, z: 0.2, rot: -0.1 }].forEach(gp => {
     const frame = new THREE.Group();
@@ -265,9 +359,10 @@ const gates = [];
 
     frame.add(leftP, rightP, topBeam, door);
     islandGroup.add(frame);
+    markClickable(frame, 'gates');
 });
 
-// === H. 精緻建築（安瀾宮、島港豐巢、聚落小屋） ===
+// H. 安瀾宮（可點擊）與聚落小屋
 const temple = new THREE.Group();
 temple.position.set(2.5, 0.95, 1.0);
 const tBase = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.22, 1.7), new THREE.MeshStandardMaterial({ color: 0xe2e8f0 }));
@@ -283,6 +378,7 @@ tRoof2.rotation.y = Math.PI / 4;
 [tBase, tBody, tRoof1, tRoof2].forEach(m => { m.castShadow = true; m.receiveShadow = true; });
 temple.add(tBase, tBody, tRoof1, tRoof2);
 islandGroup.add(temple);
+markClickable(temple, 'temple');
 
 function addHouse(x, z, w, h, d, wallColor, roofColor, rotY = 0) {
     const g = new THREE.Group();
@@ -306,7 +402,7 @@ addHouse(3.8, 2.2, 1.1, 0.88, 1.0, 0xf1f5f9, 0xd97706, 0.15);
 addHouse(0.8, 2.1, 0.9, 0.65, 1.0, 0xfef9c3, 0x475569, -0.2);
 addHouse(4.8, 3.6, 0.95, 0.75, 0.9, 0xe2e8f0, 0x3b82f6, 0.3);
 
-// === I. 舊港大橋 ===
+// I. 舊港大橋（可點擊）
 const bridgeGroup = new THREE.Group();
 bridgeGroup.position.set(8.2, 1.72, 4.6);
 bridgeGroup.rotation.y = -0.35;
@@ -324,8 +420,9 @@ for (let i = -3; i <= 3; i += 2) {
     bridgeGroup.add(pier);
 }
 islandGroup.add(bridgeGroup);
+markClickable(bridgeGroup, 'bridge');
 
-// === J. 紅樹林樹叢 ===
+// J. 紅樹林樹叢
 function addTree(x, z, scale = 1, tint = 0x2f855a) {
     const g = new THREE.Group();
     g.position.set(x, 0.95, z);
@@ -343,7 +440,7 @@ function addTree(x, z, scale = 1, tint = 0x2f855a) {
     [-2.5, 4.5, 1.1, 0x2f855a], [0.2, -2.5, 0.85, 0x48bb78], [5.5, -2.8, 1.0, 0x2f855a], [5.8, -1.2, 0.9, 0x38a169]
 ].forEach(([x, z, s, c]) => addTree(x, z, s, c));
 
-// === K. 漂浮 3D 小雲朵 ===
+// K. 漂浮 3D 小雲朵
 const clouds = [];
 const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, transparent: true, opacity: 0.9 });
 function addCloud(x, y, z, s = 1) {
@@ -362,7 +459,7 @@ addCloud(-4.5, 6.2, -2.5, 1.05);
 addCloud(3.8, 6.8, -1.5, 1.15);
 addCloud(0.5, 6.0, 3.8, 0.9);
 
-// === L. 降雨粒子 ===
+// L. 降雨粒子
 const rainCount = 650;
 const rainGeo = new THREE.BufferGeometry();
 const rainPositions = new Float32Array(rainCount * 3);
@@ -376,170 +473,143 @@ const rain = new THREE.Points(rainGeo, new THREE.PointsMaterial({ color: 0xbae6f
 rain.visible = false;
 islandGroup.add(rain);
 
-// === 2. 縮放控制（滑桿 / 按鈕 / 雙指縮放 / 電腦滾輪） ===
-const zoomSlider = document.getElementById('zoom-slider');
-zoomSlider.value = Math.round(camDistance);
-
-function setDistance(val) {
-    camDistance = Math.max(18, Math.min(65, val));
-    zoomSlider.value = Math.round(camDistance);
-    updateCameraPosition();
+// === 4. 核心控制函式 ===
+function clampRotX(val) {
+    return Math.max(CONFIG.minRotX, Math.min(CONFIG.maxRotX, val));
 }
 
-// 套用智慧偵測的裝置模式
+function setDistance(val, instant = false) {
+    const clamped = Math.max(CONFIG.minDist, Math.min(CONFIG.maxDist, val));
+    state.targetCamDistance = clamped;
+    ui.zoomSlider.value = Math.round(clamped);
+    if (instant) {
+        state.camDistance = clamped;
+        updateCameraPosition();
+    }
+}
+
 function applyDeviceMode(mode) {
-    currentMode = mode;
+    state.deviceMode = mode;
     document.body.classList.toggle('desktop-mode', mode === 'desktop');
-    setDistance(mode === 'desktop' ? 28 : getDefaultDistance());
-}
-applyDeviceMode(currentMode);
-
-zoomSlider.addEventListener('input', e => setDistance(Number(e.target.value)));
-document.getElementById('zoom-in-btn').addEventListener('click', () => setDistance(camDistance - 5));
-document.getElementById('zoom-out-btn').addEventListener('click', () => setDistance(camDistance + 5));
-document.getElementById('reset-view-btn').addEventListener('click', () => {
-    islandGroup.rotation.set(defaultRotX, defaultRotY, 0);
-    setDistance(getDefaultDistance());
-});
-
-// 電腦版專屬：滑鼠滾輪縮放
-renderer.domElement.addEventListener('wheel', e => {
-    if (currentMode === 'desktop') {
-        e.preventDefault();
-        setDistance(camDistance + e.deltaY * 0.025);
-    }
-}, { passive: false });
-
-// 電腦版專屬：鍵盤 1 / 2 / 3 切換天氣，R 重置視角
-window.addEventListener('keydown', e => {
-    if (currentMode !== 'desktop') return;
-    if (e.key === '1') document.querySelector('.mode-btn[data-mode="sunny"]')?.click();
-    if (e.key === '2') document.querySelector('.mode-btn[data-mode="storm"]')?.click();
-    if (e.key === '3') document.querySelector('.mode-btn[data-mode="drain"]')?.click();
-    if (e.key.toLowerCase() === 'r') document.getElementById('reset-view-btn')?.click();
-});
-
-// === 3. 天氣情境切換 ＋ 水位儀表板連動 ===
-const riverMeter = document.getElementById('river-meter');
-const pondMeter = document.getElementById('pond-meter');
-const gateBadge = document.getElementById('gate-badge');
-const infoSheet = document.getElementById('info-sheet');
-const infoTitle = document.getElementById('info-title');
-const infoDesc = document.getElementById('info-desc');
-const closeSheetBtn = document.getElementById('close-sheet-btn');
-const landmarkStrip = document.getElementById('landmark-strip');
-
-const MODES = {
-    sunny: {
-        riverY: 0.08, pondY: 0.25, gateY: 1.32, rain: false, cloud: 0xffffff,
-        riverPct: '24%', pondPct: '32%', gateText: '閘門：開啟排水', gateClosed: false
-    },
-    storm: {
-        riverY: 0.68, pondY: 0.78, gateY: 0.52, rain: true, cloud: 0x64748b,
-        riverPct: '92%', pondPct: '86%', gateText: '🔒 閘門：關閉防倒灌', gateClosed: true
-    },
-    drain: {
-        riverY: 0.14, pondY: 0.42, gateY: 1.32, rain: false, cloud: 0xe2e8f0,
-        riverPct: '35%', pondPct: '55%', gateText: '閘門：開啟放水', gateClosed: false
-    }
-};
-
-function haptic() {
-    if (navigator.vibrate) navigator.vibrate(18);
+    setDistance(getDefaultDistance(mode), true);
 }
 
-document.querySelectorAll('.mode-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-        haptic();
-        const modeKey = btn.dataset.mode;
-        const m = MODES[modeKey];
-        document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        targetRiverY = m.riverY;
-        targetPondY = m.pondY;
-        targetGateY = m.gateY;
-        targetCloudColor.setHex(m.cloud);
-        rain.visible = m.rain;
+function setWeatherMode(modeKey) {
+    const m = MODES[modeKey];
+    if (!m) return;
+    haptic();
+    document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === modeKey));
+    state.targetRiverY = m.riverY;
+    state.targetPondY = m.pondY;
+    state.targetGateY = m.gateY;
+    state.targetCloudColor.setHex(m.cloud);
+    rain.visible = m.rain;
+    document.body.classList.toggle('is-storm', modeKey === 'storm');
 
-        // 電腦版同步切換天空暗色／晴天漸層
-        document.body.classList.toggle('is-storm', modeKey === 'storm');
-
-        if (riverMeter) riverMeter.style.width = m.riverPct;
-        if (pondMeter) pondMeter.style.width = m.pondPct;
-        if (gateBadge) {
-            gateBadge.textContent = m.gateText;
-            gateBadge.className = `gate-badge ${m.gateClosed ? 'closed' : 'open'}`;
-        }
-    });
-});
-
-// 地標圖鑑卡片
-const LANDMARKS = [
-    {
-        chip: '💧 調節池',
-        title: '💧 調節池（生態滲透池）',
-        rot: { x: 0.72, y: 0.75 },
-        desc: '舊港島的「超級大海綿」！晴天是招潮蟹與水筆仔的生態小公園；暴雨漲潮時會把雨水裝進來排隊，等退潮再放回頭前溪。'
-    },
-    {
-        chip: '🚪 防潮閘門',
-        title: '🚪 防潮閘門（2 座）',
-        rot: { x: 0.45, y: 1.35 },
-        desc: '守在排水出口的「單向防盜門」！外河漲潮時水壓會把門壓緊關閉、防止倒灌；退潮時則會自動打開排水。'
-    },
-    {
-        chip: '〰️ 堤後排水',
-        title: '〰️ 堤後排水溝（340m）',
-        rot: { x: 0.85, y: 0.25 },
-        desc: '緊貼在環島護岸內側的「排水高速公路」，負責收集島上居民的雨水，引導到調節池或防潮閘門。'
-    },
-    {
-        chip: '⛩️ 安瀾宮',
-        title: '⛩️ 安瀾宮',
-        rot: { x: 0.55, y: -0.65 },
-        desc: '舊港里的信仰中心，廟名「安瀾」代表居民祈求風平浪靜、出入平安的心願。'
-    },
-    {
-        chip: '🌉 舊港大橋',
-        title: '🌉 舊港大橋',
-        rot: { x: 0.5, y: -1.15 },
-        desc: '連接舊港島與新竹市區的重要橋樑，站在橋上就能看見頭前溪奔流入海的景色！'
+    if (ui.riverMeter) ui.riverMeter.style.width = m.riverPct;
+    if (ui.pondMeter) ui.pondMeter.style.width = m.pondPct;
+    if (ui.gateBadge) {
+        ui.gateBadge.textContent = m.gateText;
+        ui.gateBadge.className = `gate-badge ${m.gateClosed ? 'closed' : 'open'}`;
     }
-];
+}
+
+function selectLandmark(landmarkId) {
+    const lm = LANDMARKS.find(item => item.id === landmarkId);
+    if (!lm) return;
+    haptic();
+    state.activeLandmarkId = lm.id;
+    document.querySelectorAll('.lm-chip').forEach(c => c.classList.toggle('active', c.dataset.id === lm.id));
+    ui.infoTitle.textContent = lm.title;
+    ui.infoDesc.textContent = lm.desc;
+    ui.infoSheet.hidden = false;
+    state.targetRotX = clampRotX(lm.rot.x);
+    state.targetRotY = lm.rot.y;
+}
+
+function clearLandmarkSelection() {
+    state.activeLandmarkId = null;
+    ui.infoSheet.hidden = true;
+    document.querySelectorAll('.lm-chip').forEach(c => c.classList.remove('active'));
+}
+
+// 初始化 UI
+applyDeviceMode(state.deviceMode);
 
 LANDMARKS.forEach(lm => {
     const chip = document.createElement('button');
     chip.className = 'lm-chip';
+    chip.dataset.id = lm.id;
     chip.textContent = lm.chip;
-    chip.addEventListener('click', () => {
-        haptic();
-        document.querySelectorAll('.lm-chip').forEach(c => c.classList.remove('active'));
-        chip.classList.add('active');
-        infoTitle.textContent = lm.title;
-        infoDesc.textContent = lm.desc;
-        infoSheet.hidden = false;
-
-        islandGroup.rotation.x = lm.rot.x;
-        islandGroup.rotation.y = lm.rot.y;
-    });
-    landmarkStrip.appendChild(chip);
+    chip.addEventListener('click', () => selectLandmark(lm.id));
+    ui.landmarkStrip.appendChild(chip);
 });
 
-closeSheetBtn.addEventListener('click', () => {
-    infoSheet.hidden = true;
-    document.querySelectorAll('.lm-chip').forEach(c => c.classList.remove('active'));
+ui.closeSheetBtn.addEventListener('click', clearLandmarkSelection);
+ui.zoomSlider.addEventListener('input', e => setDistance(Number(e.target.value), true));
+ui.zoomInBtn.addEventListener('click', () => setDistance(state.targetCamDistance - 5));
+ui.zoomOutBtn.addEventListener('click', () => setDistance(state.targetCamDistance + 5));
+ui.resetViewBtn.addEventListener('click', () => {
+    state.targetRotX = CONFIG.defaultRot.x;
+    state.targetRotY = CONFIG.defaultRot.y;
+    setDistance(getDefaultDistance());
+    clearLandmarkSelection();
+});
+document.querySelectorAll('.mode-btn').forEach(btn => {
+    btn.addEventListener('click', () => setWeatherMode(btn.dataset.mode));
 });
 
-// === 4. 觸控旋轉 ＋ 雙指縮放 ===
-let isDragging = false, lastX = 0, lastY = 0;
-let initialPinchDist = null;
+// === 5. 滑鼠／觸控／3D 點擊（Raycaster）互動 ===
+const raycaster = new THREE.Raycaster();
+const pointerNDC = new THREE.Vector2();
 
+function getHitLandmark(clientX, clientY) {
+    pointerNDC.x = (clientX / window.innerWidth) * 2 - 1;
+    pointerNDC.y = -(clientY / window.innerHeight) * 2 + 1;
+    raycaster.setFromCamera(pointerNDC, camera);
+    const hits = raycaster.intersectObjects(clickableObjects, false);
+    return hits.length > 0 ? hits[0].object.userData.landmarkId : null;
+}
+
+// 滑鼠拖曳、懸停指標與點擊
+renderer.domElement.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'mouse') return;
+    state.isDragging = true;
+    state.pointerDownPos = { x: e.clientX, y: e.clientY };
+    state.lastPointerPos = { x: e.clientX, y: e.clientY };
+});
+
+window.addEventListener('pointermove', e => {
+    if (e.pointerType !== 'mouse') return;
+    if (state.isDragging) {
+        state.targetRotY += (e.clientX - state.lastPointerPos.x) * 0.008;
+        state.targetRotX = clampRotX(state.targetRotX + (e.clientY - state.lastPointerPos.y) * 0.006);
+        state.lastPointerPos = { x: e.clientX, y: e.clientY };
+    } else if (state.deviceMode === 'desktop') {
+        const hitId = getHitLandmark(e.clientX, e.clientY);
+        renderer.domElement.style.cursor = hitId ? 'pointer' : 'grab';
+    }
+});
+
+window.addEventListener('pointerup', e => {
+    if (e.pointerType !== 'mouse' || !state.isDragging) return;
+    state.isDragging = false;
+    const moved = Math.hypot(e.clientX - state.pointerDownPos.x, e.clientY - state.pointerDownPos.y);
+    if (moved < 6) {
+        const hitId = getHitLandmark(e.clientX, e.clientY);
+        if (hitId) selectLandmark(hitId);
+    }
+});
+
+// 觸控旋轉、雙指縮放與點擊地標
 renderer.domElement.addEventListener('touchstart', e => {
     if (e.touches.length === 1) {
-        isDragging = true; lastX = e.touches[0].clientX; lastY = e.touches[0].clientY;
+        state.isDragging = true;
+        state.pointerDownPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        state.lastPointerPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
     } else if (e.touches.length === 2) {
-        isDragging = false;
-        initialPinchDist = Math.hypot(
+        state.isDragging = false;
+        state.initialPinchDist = Math.hypot(
             e.touches[0].clientX - e.touches[1].clientX,
             e.touches[0].clientY - e.touches[1].clientY
         );
@@ -547,52 +617,58 @@ renderer.domElement.addEventListener('touchstart', e => {
 }, { passive: true });
 
 renderer.domElement.addEventListener('touchmove', e => {
-    if (e.touches.length === 1 && isDragging) {
-        islandGroup.rotation.y += (e.touches[0].clientX - lastX) * 0.008;
-        islandGroup.rotation.x = Math.max(-1.5, Math.min(1.45, islandGroup.rotation.x + (e.touches[0].clientY - lastY) * 0.006));
-        lastX = e.touches[0].clientX; lastY = e.touches[0].clientY;
-    } else if (e.touches.length === 2 && initialPinchDist !== null) {
+    if (e.touches.length === 1 && state.isDragging) {
+        state.targetRotY += (e.touches[0].clientX - state.lastPointerPos.x) * 0.008;
+        state.targetRotX = clampRotX(state.targetRotX + (e.touches[0].clientY - state.lastPointerPos.y) * 0.006);
+        state.lastPointerPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    } else if (e.touches.length === 2 && state.initialPinchDist !== null) {
         const newDist = Math.hypot(
             e.touches[0].clientX - e.touches[1].clientX,
             e.touches[0].clientY - e.touches[1].clientY
         );
-        setDistance(camDistance + (initialPinchDist - newDist) * 0.08);
-        initialPinchDist = newDist;
+        setDistance(state.targetCamDistance + (state.initialPinchDist - newDist) * 0.08, true);
+        state.initialPinchDist = newDist;
     }
 }, { passive: true });
 
-renderer.domElement.addEventListener('touchend', () => { isDragging = false; initialPinchDist = null; });
-
-renderer.domElement.addEventListener('pointerdown', e => {
-    if (e.pointerType === 'mouse') { isDragging = true; lastX = e.clientX; lastY = e.clientY; }
-});
-window.addEventListener('pointermove', e => {
-    if (e.pointerType === 'mouse' && isDragging) {
-        islandGroup.rotation.y += (e.clientX - lastX) * 0.008;
-        islandGroup.rotation.x = Math.max(-1.5, Math.min(1.45, islandGroup.rotation.x + (e.clientY - lastY) * 0.006));
-        lastX = e.clientX; lastY = e.clientY;
+renderer.domElement.addEventListener('touchend', e => {
+    if (e.changedTouches.length === 1 && state.isDragging) {
+        const t = e.changedTouches[0];
+        const moved = Math.hypot(t.clientX - state.pointerDownPos.x, t.clientY - state.pointerDownPos.y);
+        if (moved < 8) {
+            const hitId = getHitLandmark(t.clientX, t.clientY);
+            if (hitId) selectLandmark(hitId);
+        }
     }
+    state.isDragging = false;
+    state.initialPinchDist = null;
 });
-window.addEventListener('pointerup', () => isDragging = false);
 
-// === 5. 後鏡頭 AR + AI 捏合手勢偵測 ===
-const video = document.getElementById('ar-video');
-const handCanvas = document.getElementById('hand-canvas');
-const ctx = handCanvas.getContext('2d');
-const pinchStatus = document.getElementById('pinch-status');
-const pinchText = document.getElementById('pinch-text');
-const startOverlay = document.getElementById('start-overlay');
-const startBtn = document.getElementById('start-ar-btn');
+// 電腦版滾輪縮放與鍵盤快捷鍵
+renderer.domElement.addEventListener('wheel', e => {
+    if (state.deviceMode === 'desktop') {
+        e.preventDefault();
+        setDistance(state.targetCamDistance + e.deltaY * 0.025);
+    }
+}, { passive: false });
 
+window.addEventListener('keydown', e => {
+    if (state.deviceMode !== 'desktop') return;
+    if (e.key === '1') setWeatherMode('sunny');
+    if (e.key === '2') setWeatherMode('storm');
+    if (e.key === '3') setWeatherMode('drain');
+    if (e.key.toLowerCase() === 'r') ui.resetViewBtn.click();
+});
+
+// === 6. 後鏡頭 AR + AI 捏合手勢偵測 ===
+const ctx = ui.handCanvas.getContext('2d');
 let handPoseModel = null, isDetecting = false, isPinching = false, prevPinchX = null, prevPinchY = null;
 
 function setPinchUI(text, stateClass = '') {
-    if (pinchText) pinchText.textContent = text;
-    else pinchStatus.textContent = text;
-    pinchStatus.className = 'status-pill' + (stateClass ? ` ${stateClass}` : '');
+    if (ui.pinchText) ui.pinchText.textContent = text;
+    ui.pinchStatus.className = 'status-pill' + (stateClass ? ` ${stateClass}` : '');
 }
 
-function getDist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
 function getKeypoint(hand, name, idx) {
     return hand[name] || (hand.keypoints && hand.keypoints[idx]) || null;
 }
@@ -600,17 +676,19 @@ function getKeypoint(hand, name, idx) {
 async function detectLoop() {
     if (!isDetecting || !handPoseModel) return;
     try {
-        if (video.readyState >= 2) {
-            drawAndControlHand(await handPoseModel.detect(video));
+        if (ui.video.readyState >= 2) {
+            drawAndControlHand(await handPoseModel.detect(ui.video));
         }
-    } catch (err) { console.warn(err); }
+    } catch (err) {
+        console.warn(err);
+    }
     requestAnimationFrame(detectLoop);
 }
 
 function drawAndControlHand(results) {
-    handCanvas.width = window.innerWidth;
-    handCanvas.height = window.innerHeight;
-    ctx.clearRect(0, 0, handCanvas.width, handCanvas.height);
+    ui.handCanvas.width = window.innerWidth;
+    ui.handCanvas.height = window.innerHeight;
+    ctx.clearRect(0, 0, ui.handCanvas.width, ui.handCanvas.height);
 
     if (!results || results.length === 0) {
         isPinching = false; prevPinchX = prevPinchY = null;
@@ -625,10 +703,10 @@ function drawAndControlHand(results) {
     const indexTip = getKeypoint(hand, 'index_finger_tip', 8);
     if (!wrist || !middleBase || !thumbTip || !indexTip) return;
 
-    const sx = handCanvas.width / (video.videoWidth || 320);
-    const sy = handCanvas.height / (video.videoHeight || 240);
-    const palmSize = getDist(wrist, middleBase);
-    const pinchNow = getDist(thumbTip, indexTip) < palmSize * 0.52;
+    const sx = ui.handCanvas.width / (ui.video.videoWidth || 320);
+    const sy = ui.handCanvas.height / (ui.video.videoHeight || 240);
+    const palmSize = Math.hypot(wrist.x - middleBase.x, wrist.y - middleBase.y);
+    const pinchNow = Math.hypot(thumbTip.x - indexTip.x, thumbTip.y - indexTip.y) < palmSize * 0.52;
 
     const cx = ((thumbTip.x + indexTip.x) / 2) * sx;
     const cy = ((thumbTip.y + indexTip.y) / 2) * sy;
@@ -656,10 +734,9 @@ function drawAndControlHand(results) {
         ctx.stroke();
 
         setPinchUI('捏合旋轉中！', 'pinching');
-
         if (isPinching && prevPinchX !== null) {
-            islandGroup.rotation.y += (cx - prevPinchX) * 0.012;
-            islandGroup.rotation.x = Math.max(-1.5, Math.min(1.45, islandGroup.rotation.x + (cy - prevPinchY) * 0.009));
+            state.targetRotY += (cx - prevPinchX) * 0.012;
+            state.targetRotX = clampRotX(state.targetRotX + (cy - prevPinchY) * 0.009);
         }
         prevPinchX = cx; prevPinchY = cy; isPinching = true;
     } else {
@@ -668,19 +745,19 @@ function drawAndControlHand(results) {
     }
 }
 
-startBtn.addEventListener('click', async () => {
-    startBtn.textContent = '啟動鏡頭與 AI 中...';
-    startBtn.disabled = true;
+ui.startBtn.addEventListener('click', async () => {
+    ui.startBtn.textContent = '啟動鏡頭與 AI 中...';
+    ui.startBtn.disabled = true;
     try {
         const stream = await navigator.mediaDevices.getUserMedia({
             video: { facingMode: { ideal: 'environment' }, width: { ideal: 320 }, height: { ideal: 240 } },
             audio: false
         });
-        video.srcObject = stream;
-        video.width = 320;
-        video.height = 240;
-        await video.play();
-        startOverlay.style.display = 'none';
+        ui.video.srcObject = stream;
+        ui.video.width = 320;
+        ui.video.height = 240;
+        await ui.video.play();
+        ui.startOverlay.style.display = 'none';
 
         setPinchUI('下載 AI 模型中...');
         handPoseModel = await ml5.handPose({ maxHands: 1, flipped: false, runtime: 'mediapipe' });
@@ -689,8 +766,8 @@ startBtn.addEventListener('click', async () => {
         detectLoop();
     } catch (err) {
         console.error(err);
-        startBtn.disabled = false;
-        startBtn.textContent = '啟動失敗，點我重試';
+        ui.startBtn.disabled = false;
+        ui.startBtn.textContent = '啟動失敗，點我重試';
         setPinchUI('錯誤：' + err.message);
     }
 });
@@ -702,17 +779,25 @@ window.addEventListener('resize', () => {
     applyDeviceMode(detectBestMode());
 });
 
-// === 6. 動畫迴圈 ===
+// === 7. 平滑動畫迴圈 ===
 const clock = new THREE.Clock();
 function animate() {
     requestAnimationFrame(animate);
     const t = clock.getElapsedTime();
 
-    river.position.y += (targetRiverY + Math.sin(t * 1.8) * 0.025 - river.position.y) * 0.05;
-    pondWater.position.y += ((targetPondY + 0.35) - pondWater.position.y) * 0.05;
-    gates.forEach(g => g.position.y += (targetGateY - g.position.y) * 0.06);
+    // 絲滑運鏡（旋轉＋縮放阻尼插值）
+    islandGroup.rotation.x += (state.targetRotX - islandGroup.rotation.x) * 0.1;
+    islandGroup.rotation.y += (state.targetRotY - islandGroup.rotation.y) * 0.1;
+    state.camDistance += (state.targetCamDistance - state.camDistance) * 0.12;
+    updateCameraPosition();
 
-    cloudMat.color.lerp(targetCloudColor, 0.04);
+    // 水位與閘門動畫
+    river.position.y += (state.targetRiverY + Math.sin(t * 1.8) * 0.025 - river.position.y) * 0.05;
+    pondWater.position.y += ((state.targetPondY + 0.35) - pondWater.position.y) * 0.05;
+    gates.forEach(g => g.position.y += (state.targetGateY - g.position.y) * 0.06);
+
+    // 雲朵漂浮與降雨
+    cloudMat.color.lerp(state.targetCloudColor, 0.04);
     clouds.forEach(c => {
         c.position.x = c.userData.baseX + Math.sin(t * c.userData.speed + c.userData.phase) * 0.8;
     });

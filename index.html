@@ -21,11 +21,11 @@
 </head>
 
 <body>
-    <!-- AR 後鏡頭層（電腦版會自動隱藏） -->
+    <!-- AR 後鏡頭層（電腦版自動隱藏） -->
     <video id="ar-video" playsinline muted autoplay></video>
-    <!-- 3D 透明場景層 -->
+    <!-- 3D 場景層 -->
     <div id="three-container"></div>
-    <!-- 手勢關鍵點繪製層（電腦版會自動隱藏） -->
+    <!-- 手勢關鍵點繪製層（電腦版自動隱藏） -->
     <canvas id="hand-canvas"></canvas>
 
     <!-- 頂部 HUD：狀態膠囊 ＋ 微型水位儀表板 -->
@@ -53,6 +53,12 @@
                 </div>
             </div>
         </div>
+
+        <!-- 電腦版專屬：操作快捷鍵提示 -->
+        <div class="desktop-hints" aria-hidden="true">
+            <span>🖱️ 拖曳旋轉 / 滾輪縮放 / 點擊地標</span>
+            <span>⌨️ <kbd>1</kbd>晴天 <kbd>2</kbd>暴雨 <kbd>3</kbd>放水 <kbd>R</kbd>重置</span>
+        </div>
     </header>
 
     <!-- 右側極簡縮放工具列 -->
@@ -61,7 +67,7 @@
         <input id="zoom-slider" type="range" min="18" max="65" value="44" step="1" />
         <button id="zoom-out-btn" title="縮小">－</button>
         <div class="toolbar-divider"></div>
-        <button id="reset-view-btn" title="重置視角">↺</button>
+        <button id="reset-view-btn" title="重置視角 (R)">↺</button>
     </aside>
 
     <!-- 底部互動區：地標卡片 ＋ 地標選擇列 ＋ 天氣切換列 -->
@@ -78,7 +84,7 @@
         <!-- 地標探索橫向滑動列 -->
         <nav class="landmark-strip" id="landmark-strip" aria-label="探索地標"></nav>
 
-        <!-- 天氣情境分段控制（Segmented Control） -->
+        <!-- 天氣情境分段控制 -->
         <div class="controls" role="group" aria-label="天氣情境">
             <button class="mode-btn active" data-mode="sunny">☀️ 晴天退潮</button>
             <button class="mode-btn" data-mode="storm">🌧️ 暴雨漲潮</button>
