@@ -660,8 +660,9 @@ window.addEventListener('keydown', e => {
     if (e.key.toLowerCase() === 'r') ui.resetViewBtn.click();
 });
 
-// === 6. 後鏡頭 AR + AI 捏合手勢偵測 ===
+// === 6. 鏡頭與 AI 捏合手勢偵測（支援手機後鏡頭 ＋ 電腦前鏡頭） ===
 const ctx = ui.handCanvas.getContext('2d');
+const desktopCamBtn = document.getElementById('desktop-cam-btn');
 let handPoseModel = null, isDetecting = false, isPinching = false, prevPinchX = null, prevPinchY = null;
 
 function setPinchUI(text, stateClass = '') {
@@ -671,6 +672,48 @@ function setPinchUI(text, stateClass = '') {
 
 function getKeypoint(hand, name, idx) {
     return hand[name] || (hand.keypoints && hand.keypoints[idx]) || null;
+}
+
+async function startHandTracking(isDesktop = false) {
+    const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+            facingMode: isDesktop ? 'user' : { ideal: 'environment' },
+            width: { ideal: 320 },
+            height: { ideal: 240 }
+        },
+        audio: false
+    });
+    ui.video.srcObject = stream;
+    ui.video.width = 320;
+    ui.video.height = 240;
+    await ui.video.play();
+
+    if (isDesktop) {
+        document.body.classList.add('cam-active');
+    } else {
+        ui.startOverlay.style.display = 'none';
+    }
+
+    setPinchUI('下載 AI 模型中...');
+    if (!handPoseModel) {
+        handPoseModel = await ml5.handPose({ maxHands: 1, flipped: false, runtime: 'mediapipe' });
+    }
+    setPinchUI('AI 已啟動！請伸出手', 'ready');
+    isDetecting = true;
+    detectLoop();
+}
+
+function stopHandTracking() {
+    isDetecting = false;
+    isPinching = false;
+    prevPinchX = prevPinchY = null;
+    if (ui.video.srcObject) {
+        ui.video.srcObject.getTracks().forEach(t => t.stop());
+        ui.video.srcObject = null;
+    }
+    ctx.clearRect(0, 0, ui.handCanvas.width, ui.handCanvas.height);
+    document.body.classList.remove('cam-active');
+    setPinchUI('手勢鏡頭已關閉');
 }
 
 async function detectLoop() {
@@ -686,9 +729,12 @@ async function detectLoop() {
 }
 
 function drawAndControlHand(results) {
-    ui.handCanvas.width = window.innerWidth;
-    ui.handCanvas.height = window.innerHeight;
-    ctx.clearRect(0, 0, ui.handCanvas.width, ui.handCanvas.height);
+    const isDesktop = state.deviceMode === 'desktop';
+    const w = isDesktop ? 220 : window.innerWidth;
+    const h = isDesktop ? 165 : window.innerHeight;
+    ui.handCanvas.width = w;
+    ui.handCanvas.height = h;
+    ctx.clearRect(0, 0, w, h);
 
     if (!results || results.length === 0) {
         isPinching = false; prevPinchX = prevPinchY = null;
@@ -703,8 +749,8 @@ function drawAndControlHand(results) {
     const indexTip = getKeypoint(hand, 'index_finger_tip', 8);
     if (!wrist || !middleBase || !thumbTip || !indexTip) return;
 
-    const sx = ui.handCanvas.width / (ui.video.videoWidth || 320);
-    const sy = ui.handCanvas.height / (ui.video.videoHeight || 240);
+    const sx = w / (ui.video.videoWidth || 320);
+    const sy = h / (ui.video.videoHeight || 240);
     const palmSize = Math.hypot(wrist.x - middleBase.x, wrist.y - middleBase.y);
     const pinchNow = Math.hypot(thumbTip.x - indexTip.x, thumbTip.y - indexTip.y) < palmSize * 0.52;
 
@@ -715,28 +761,31 @@ function drawAndControlHand(results) {
         ctx.fillStyle = '#00ff88';
         for (const kp of hand.keypoints) {
             ctx.beginPath();
-            ctx.arc(kp.x * sx, kp.y * sy, 4, 0, Math.PI * 2);
+            ctx.arc(kp.x * sx, kp.y * sy, isDesktop ? 2.5 : 4, 0, Math.PI * 2);
             ctx.fill();
         }
     }
 
     ctx.beginPath();
-    ctx.arc(thumbTip.x * sx, thumbTip.y * sy, 10, 0, Math.PI * 2);
-    ctx.arc(indexTip.x * sx, indexTip.y * sy, 10, 0, Math.PI * 2);
+    ctx.arc(thumbTip.x * sx, thumbTip.y * sy, isDesktop ? 6 : 10, 0, Math.PI * 2);
+    ctx.arc(indexTip.x * sx, indexTip.y * sy, isDesktop ? 6 : 10, 0, Math.PI * 2);
     ctx.fillStyle = pinchNow ? '#00f5ff' : 'rgba(255,255,255,0.85)';
     ctx.fill();
 
     if (pinchNow) {
         ctx.beginPath();
-        ctx.arc(cx, cy, 20, 0, Math.PI * 2);
+        ctx.arc(cx, cy, isDesktop ? 12 : 20, 0, Math.PI * 2);
         ctx.strokeStyle = '#00f5ff';
-        ctx.lineWidth = 4;
+        ctx.lineWidth = isDesktop ? 3 : 4;
         ctx.stroke();
 
         setPinchUI('捏合旋轉中！', 'pinching');
         if (isPinching && prevPinchX !== null) {
-            state.targetRotY += (cx - prevPinchX) * 0.012;
-            state.targetRotX = clampRotX(state.targetRotX + (cy - prevPinchY) * 0.009);
+            // 電腦前鏡頭有鏡像翻轉，水平位移取反方向才符合直覺
+            const dir = isDesktop ? -1 : 1;
+            const speed = isDesktop ? 0.025 : 0.012;
+            state.targetRotY += (cx - prevPinchX) * speed * dir;
+            state.targetRotX = clampRotX(state.targetRotX + (cy - prevPinchY) * (speed * 0.75));
         }
         prevPinchX = cx; prevPinchY = cy; isPinching = true;
     } else {
@@ -745,25 +794,12 @@ function drawAndControlHand(results) {
     }
 }
 
+// 手機 AR 啟動按鈕
 ui.startBtn.addEventListener('click', async () => {
     ui.startBtn.textContent = '啟動鏡頭與 AI 中...';
     ui.startBtn.disabled = true;
     try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: { ideal: 'environment' }, width: { ideal: 320 }, height: { ideal: 240 } },
-            audio: false
-        });
-        ui.video.srcObject = stream;
-        ui.video.width = 320;
-        ui.video.height = 240;
-        await ui.video.play();
-        ui.startOverlay.style.display = 'none';
-
-        setPinchUI('下載 AI 模型中...');
-        handPoseModel = await ml5.handPose({ maxHands: 1, flipped: false, runtime: 'mediapipe' });
-        setPinchUI('AI 已啟動！請伸出手', 'ready');
-        isDetecting = true;
-        detectLoop();
+        await startHandTracking(false);
     } catch (err) {
         console.error(err);
         ui.startBtn.disabled = false;
@@ -772,12 +808,28 @@ ui.startBtn.addEventListener('click', async () => {
     }
 });
 
-window.addEventListener('resize', () => {
-    camera.aspect = window.innerWidth / window.innerHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    applyDeviceMode(detectBestMode());
-});
+// 電腦版手勢鏡頭開關按鈕
+if (desktopCamBtn) {
+    desktopCamBtn.addEventListener('click', async () => {
+        if (isDetecting) {
+            stopHandTracking();
+            desktopCamBtn.textContent = '📷 開啟手勢鏡頭';
+            return;
+        }
+        desktopCamBtn.textContent = '啟動中...';
+        desktopCamBtn.disabled = true;
+        try {
+            await startHandTracking(true);
+            desktopCamBtn.textContent = '⏹️ 關閉手勢鏡頭';
+        } catch (err) {
+            console.error(err);
+            setPinchUI('錯誤：' + err.message);
+            desktopCamBtn.textContent = '📷 開啟手勢鏡頭';
+        } finally {
+            desktopCamBtn.disabled = false;
+        }
+    });
+}
 
 // === 7. 平滑動畫迴圈 ===
 const clock = new THREE.Clock();
