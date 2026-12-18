@@ -21,11 +21,11 @@
 </head>
 
 <body>
-    <!-- AR 後鏡頭層（電腦版自動隱藏） -->
+    <!-- 全螢幕 AR 鏡頭層（手機後鏡頭 / 電腦前鏡頭） -->
     <video id="ar-video" playsinline muted autoplay></video>
-    <!-- 3D 場景層 -->
+    <!-- 3D 透明場景層 -->
     <div id="three-container"></div>
-    <!-- 手勢關鍵點繪製層（電腦版自動隱藏） -->
+    <!-- 全螢幕手勢 21 點綠點骨架層 -->
     <canvas id="hand-canvas"></canvas>
 
     <!-- 頂部 HUD：狀態膠囊 ＋ 微型水位儀表板 -->
@@ -35,7 +35,6 @@
                 <span class="dot"></span>
                 <span id="pinch-text">等待啟動 AR</span>
             </div>
-            <button class="cam-toggle-btn" id="desktop-cam-btn">📷 開啟手勢鏡頭</button>
             <div class="gate-badge open" id="gate-badge">閘門：開啟排水</div>
         </div>
 
@@ -54,12 +53,6 @@
                 </div>
             </div>
         </div>
-
-        <!-- 電腦版專屬：操作快捷鍵提示 -->
-        <div class="desktop-hints" aria-hidden="true">
-            <span>🖱️ 拖曳旋轉 / 滾輪縮放 / 點擊地標</span>
-            <span>⌨️ <kbd>1</kbd>晴天 <kbd>2</kbd>暴雨 <kbd>3</kbd>放水 <kbd>R</kbd>重置</span>
-        </div>
     </header>
 
     <!-- 右側極簡縮放工具列 -->
@@ -73,7 +66,6 @@
 
     <!-- 底部互動區：地標卡片 ＋ 地標選擇列 ＋ 天氣切換列 -->
     <footer class="hud-bottom">
-        <!-- 可收合的地標解說卡 -->
         <section class="info-sheet" id="info-sheet" hidden>
             <div class="info-sheet-header">
                 <h2 id="info-title">💧 調節池（生態滲透池）</h2>
@@ -82,10 +74,8 @@
             <p id="info-desc"></p>
         </section>
 
-        <!-- 地標探索橫向滑動列 -->
         <nav class="landmark-strip" id="landmark-strip" aria-label="探索地標"></nav>
 
-        <!-- 天氣情境分段控制 -->
         <div class="controls" role="group" aria-label="天氣情境">
             <button class="mode-btn active" data-mode="sunny">☀️ 晴天退潮</button>
             <button class="mode-btn" data-mode="storm">🌧️ 暴雨漲潮</button>
@@ -93,17 +83,17 @@
         </div>
     </footer>
 
-    <!-- 引導式啟動畫面（僅手機 AR 版顯示） -->
+    <!-- 引導式啟動畫面（手機與電腦統一由這裡開啟 AR） -->
     <div id="start-overlay">
         <div class="start-card">
             <div class="start-icon">🏝️</div>
             <h1>舊港島 AR 水文探險</h1>
-            <p class="start-subtitle">把河中島浮在教室桌上，一起看懂現代版「大禹治水」的秘密！</p>
+            <p class="start-subtitle">開啟鏡頭，用手勢捏合旋轉 3D 浮空島，看懂現代版「大禹治水」的秘密！</p>
 
             <div class="start-tips">
-                <div class="tip-item"><span>📷</span><small>後鏡頭對準<br>亮處桌面</small></div>
+                <div class="tip-item"><span>📷</span><small>允許開啟<br>攝影機權限</small></div>
                 <div class="tip-item"><span>🤏</span><small>食指＋拇指<br>捏合轉動小島</small></div>
-                <div class="tip-item"><span>🌧️</span><small>切換暴雨<br>觀察閘門關閉</small></div>
+                <div class="tip-item"><span>🌧️</span><small>點擊切換<br>暴雨觀察閘門</small></div>
             </div>
 
             <button id="start-ar-btn">啟動 AR 體驗</button>

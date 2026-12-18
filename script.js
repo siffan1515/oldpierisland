@@ -65,21 +65,21 @@ const LANDMARKS = [
     }
 ];
 
-function detectBestMode() {
+function isMobileDevice() {
     const ua = navigator.userAgent;
     const isTouch = navigator.maxTouchPoints > 0 || 'ontouchstart' in window;
     const isPhone = /Android|iPhone|iPod|Mobile/i.test(ua);
     const isIPad = /iPad/i.test(ua) || (ua.includes('Macintosh') && isTouch);
-    return (isPhone || isIPad || (isTouch && window.innerWidth <= 1024)) ? 'mobile' : 'desktop';
+    return isPhone || isIPad || (isTouch && window.innerWidth <= 1024);
 }
 
-function getDefaultDistance(mode = state.deviceMode) {
-    if (mode === 'desktop') return CONFIG.desktopDist;
+function getDefaultDistance() {
+    if (!state.isMobile) return CONFIG.desktopDist;
     return window.innerHeight > window.innerWidth ? CONFIG.mobilePortraitDist : CONFIG.mobileLandscapeDist;
 }
 
 const state = {
-    deviceMode: detectBestMode(),
+    isMobile: isMobileDevice(),
     camDistance: CONFIG.desktopDist,
     targetCamDistance: CONFIG.desktopDist,
     targetRotX: CONFIG.defaultRot.x,
@@ -94,7 +94,10 @@ const state = {
     initialPinchDist: null,
     activeLandmarkId: null
 };
-state.camDistance = state.targetCamDistance = getDefaultDistance(state.deviceMode);
+state.camDistance = state.targetCamDistance = getDefaultDistance();
+
+// 電腦版使用前鏡頭時，將畫面鏡像翻轉
+document.body.classList.toggle('is-mirrored', !state.isMobile);
 
 // === 1. DOM 參照 ===
 const ui = {
@@ -488,12 +491,6 @@ function setDistance(val, instant = false) {
     }
 }
 
-function applyDeviceMode(mode) {
-    state.deviceMode = mode;
-    document.body.classList.toggle('desktop-mode', mode === 'desktop');
-    setDistance(getDefaultDistance(mode), true);
-}
-
 function setWeatherMode(modeKey) {
     const m = MODES[modeKey];
     if (!m) return;
@@ -504,7 +501,6 @@ function setWeatherMode(modeKey) {
     state.targetGateY = m.gateY;
     state.targetCloudColor.setHex(m.cloud);
     rain.visible = m.rain;
-    document.body.classList.toggle('is-storm', modeKey === 'storm');
 
     if (ui.riverMeter) ui.riverMeter.style.width = m.riverPct;
     if (ui.pondMeter) ui.pondMeter.style.width = m.pondPct;
@@ -534,7 +530,7 @@ function clearLandmarkSelection() {
 }
 
 // 初始化 UI
-applyDeviceMode(state.deviceMode);
+setDistance(getDefaultDistance(), true);
 
 LANDMARKS.forEach(lm => {
     const chip = document.createElement('button');
@@ -571,7 +567,6 @@ function getHitLandmark(clientX, clientY) {
     return hits.length > 0 ? hits[0].object.userData.landmarkId : null;
 }
 
-// 滑鼠拖曳、懸停指標與點擊
 renderer.domElement.addEventListener('pointerdown', e => {
     if (e.pointerType !== 'mouse') return;
     state.isDragging = true;
@@ -585,7 +580,7 @@ window.addEventListener('pointermove', e => {
         state.targetRotY += (e.clientX - state.lastPointerPos.x) * 0.008;
         state.targetRotX = clampRotX(state.targetRotX + (e.clientY - state.lastPointerPos.y) * 0.006);
         state.lastPointerPos = { x: e.clientX, y: e.clientY };
-    } else if (state.deviceMode === 'desktop') {
+    } else {
         const hitId = getHitLandmark(e.clientX, e.clientY);
         renderer.domElement.style.cursor = hitId ? 'pointer' : 'grab';
     }
@@ -601,7 +596,6 @@ window.addEventListener('pointerup', e => {
     }
 });
 
-// 觸控旋轉、雙指縮放與點擊地標
 renderer.domElement.addEventListener('touchstart', e => {
     if (e.touches.length === 1) {
         state.isDragging = true;
@@ -644,26 +638,31 @@ renderer.domElement.addEventListener('touchend', e => {
     state.initialPinchDist = null;
 });
 
-// 電腦版滾輪縮放與鍵盤快捷鍵
 renderer.domElement.addEventListener('wheel', e => {
-    if (state.deviceMode === 'desktop') {
-        e.preventDefault();
-        setDistance(state.targetCamDistance + e.deltaY * 0.025);
-    }
+    e.preventDefault();
+    setDistance(state.targetCamDistance + e.deltaY * 0.025);
 }, { passive: false });
 
 window.addEventListener('keydown', e => {
-    if (state.deviceMode !== 'desktop') return;
     if (e.key === '1') setWeatherMode('sunny');
     if (e.key === '2') setWeatherMode('storm');
     if (e.key === '3') setWeatherMode('drain');
     if (e.key.toLowerCase() === 'r') ui.resetViewBtn.click();
 });
 
-// === 6. 鏡頭與 AI 捏合手勢偵測（支援手機後鏡頭 ＋ 電腦前鏡頭） ===
+// === 6. 全螢幕 AR 鏡頭 ＋ 捏合旋轉 ＋ 21 點綠點骨架 ===
 const ctx = ui.handCanvas.getContext('2d');
-const desktopCamBtn = document.getElementById('desktop-cam-btn');
 let handPoseModel = null, isDetecting = false, isPinching = false, prevPinchX = null, prevPinchY = null;
+
+// MediaPipe 21 個關鍵點骨架連線表
+const HAND_CONNECTIONS = [
+    [0, 1], [1, 2], [2, 3], [3, 4],
+    [0, 5], [5, 6], [6, 7], [7, 8],
+    [5, 9], [9, 10], [10, 11], [11, 12],
+    [9, 13], [13, 14], [14, 15], [15, 16],
+    [13, 17], [17, 18], [18, 19], [19, 20],
+    [0, 17]
+];
 
 function setPinchUI(text, stateClass = '') {
     if (ui.pinchText) ui.pinchText.textContent = text;
@@ -672,48 +671,6 @@ function setPinchUI(text, stateClass = '') {
 
 function getKeypoint(hand, name, idx) {
     return hand[name] || (hand.keypoints && hand.keypoints[idx]) || null;
-}
-
-async function startHandTracking(isDesktop = false) {
-    const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-            facingMode: isDesktop ? 'user' : { ideal: 'environment' },
-            width: { ideal: 320 },
-            height: { ideal: 240 }
-        },
-        audio: false
-    });
-    ui.video.srcObject = stream;
-    ui.video.width = 320;
-    ui.video.height = 240;
-    await ui.video.play();
-
-    if (isDesktop) {
-        document.body.classList.add('cam-active');
-    } else {
-        ui.startOverlay.style.display = 'none';
-    }
-
-    setPinchUI('下載 AI 模型中...');
-    if (!handPoseModel) {
-        handPoseModel = await ml5.handPose({ maxHands: 1, flipped: false, runtime: 'mediapipe' });
-    }
-    setPinchUI('AI 已啟動！請伸出手', 'ready');
-    isDetecting = true;
-    detectLoop();
-}
-
-function stopHandTracking() {
-    isDetecting = false;
-    isPinching = false;
-    prevPinchX = prevPinchY = null;
-    if (ui.video.srcObject) {
-        ui.video.srcObject.getTracks().forEach(t => t.stop());
-        ui.video.srcObject = null;
-    }
-    ctx.clearRect(0, 0, ui.handCanvas.width, ui.handCanvas.height);
-    document.body.classList.remove('cam-active');
-    setPinchUI('手勢鏡頭已關閉');
 }
 
 async function detectLoop() {
@@ -729,113 +686,148 @@ async function detectLoop() {
 }
 
 function drawAndControlHand(results) {
-    // 手部骨架連線表（MediaPipe 21 個關鍵點）
-    const HAND_CONNECTIONS = [
-        [0, 1], [1, 2], [2, 3], [3, 4],       // 大拇指
-        [0, 5], [5, 6], [6, 7], [7, 8],       // 食指
-        [5, 9], [9, 10], [10, 11], [11, 12],  // 中指
-        [9, 13], [13, 14], [14, 15], [15, 16],// 無名指
-        [13, 17], [17, 18], [18, 19], [19, 20], // 小指
-        [0, 17]                               // 手掌底邊
-    ];
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    ui.handCanvas.width = w;
+    ui.handCanvas.height = h;
+    ctx.clearRect(0, 0, w, h);
 
-    function drawAndControlHand(results) {
-        const isDesktop = state.deviceMode === 'desktop';
-        const w = isDesktop ? 220 : window.innerWidth;
-        const h = isDesktop ? 165 : window.innerHeight;
-        ui.handCanvas.width = w;
-        ui.handCanvas.height = h;
-        ctx.clearRect(0, 0, w, h);
+    if (!results || results.length === 0) {
+        isPinching = false;
+        prevPinchX = prevPinchY = null;
+        setPinchUI('將手放到鏡頭前', 'ready');
+        return;
+    }
 
-        if (!results || results.length === 0) {
-            isPinching = false;
-            prevPinchX = prevPinchY = null;
-            setPinchUI('將手放到鏡頭前', 'ready');
-            return;
-        }
+    const hand = results[0];
+    const wrist = getKeypoint(hand, 'wrist', 0);
+    const middleBase = getKeypoint(hand, 'middle_finger_mcp', 9);
+    const thumbTip = getKeypoint(hand, 'thumb_tip', 4);
+    const indexTip = getKeypoint(hand, 'index_finger_tip', 8);
+    if (!wrist || !middleBase || !thumbTip || !indexTip) return;
 
-        const hand = results[0];
-        const wrist = getKeypoint(hand, 'wrist', 0);
-        const middleBase = getKeypoint(hand, 'middle_finger_mcp', 9);
-        const thumbTip = getKeypoint(hand, 'thumb_tip', 4);
-        const indexTip = getKeypoint(hand, 'index_finger_tip', 8);
-        if (!wrist || !middleBase || !thumbTip || !indexTip) return;
+    const vw = ui.video.videoWidth || 320;
+    const vh = ui.video.videoHeight || 240;
+    // 與 CSS object-fit: cover 對齊，確保骨架精準貼合手掌
+    const scale = Math.max(w / vw, h / vh);
+    const offsetX = (w - vw * scale) / 2;
+    const offsetY = (h - vh * scale) / 2;
+    const mirrored = !state.isMobile;
 
-        const sx = w / (ui.video.videoWidth || 320);
-        const sy = h / (ui.video.videoHeight || 240);
-        const palmSize = Math.hypot(wrist.x - middleBase.x, wrist.y - middleBase.y);
-        const pinchNow = Math.hypot(thumbTip.x - indexTip.x, thumbTip.y - indexTip.y) < palmSize * 0.52;
+    const mapX = rawX => {
+        const x = offsetX + rawX * scale;
+        return mirrored ? w - x : x;
+    };
+    const mapY = rawY => offsetY + rawY * scale;
 
-        const tx = thumbTip.x * sx;
-        const ty = thumbTip.y * sy;
-        const ix = indexTip.x * sx;
-        const iy = indexTip.y * sy;
-        const cx = (tx + ix) / 2;
-        const cy = (ty + iy) / 2;
+    const palmSize = Math.hypot(wrist.x - middleBase.x, wrist.y - middleBase.y);
+    const pinchNow = Math.hypot(thumbTip.x - indexTip.x, thumbTip.y - indexTip.y) < palmSize * 0.52;
 
-        // 1. 畫出完整手部骨架連線
-        if (hand.keypoints && hand.keypoints.length >= 21) {
-            ctx.strokeStyle = pinchNow ? 'rgba(0, 245, 255, 0.85)' : 'rgba(0, 255, 136, 0.78)';
-            ctx.lineWidth = isDesktop ? 2 : 3;
-            ctx.beginPath();
-            for (const [a, b] of HAND_CONNECTIONS) {
-                const pA = hand.keypoints[a];
-                const pB = hand.keypoints[b];
-                if (!pA || !pB) continue;
-                ctx.moveTo(pA.x * sx, pA.y * sy);
-                ctx.lineTo(pB.x * sx, pB.y * sy);
-            }
-            ctx.stroke();
+    const tx = mapX(thumbTip.x);
+    const ty = mapY(thumbTip.y);
+    const ix = mapX(indexTip.x);
+    const iy = mapY(indexTip.y);
+    const cx = (tx + ix) / 2;
+    const cy = (ty + iy) / 2;
 
-            // 2. 畫出 21 個關鍵點
-            ctx.fillStyle = '#00ff88';
-            for (const kp of hand.keypoints) {
-                ctx.beginPath();
-                ctx.arc(kp.x * sx, kp.y * sy, isDesktop ? 3 : 4.5, 0, Math.PI * 2);
-                ctx.fill();
-            }
-        }
-
-        // 3. 畫出拇指與食指之間的距離連線
+    // 1. 畫出 21 點手部骨架連線
+    if (hand.keypoints && hand.keypoints.length >= 21) {
+        ctx.strokeStyle = pinchNow ? 'rgba(0, 245, 255, 0.85)' : 'rgba(0, 255, 136, 0.78)';
+        ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.moveTo(tx, ty);
-        ctx.lineTo(ix, iy);
-        ctx.strokeStyle = pinchNow ? '#00f5ff' : 'rgba(255, 255, 255, 0.75)';
-        ctx.lineWidth = isDesktop ? 2.5 : 3.5;
+        for (const [a, b] of HAND_CONNECTIONS) {
+            const pA = hand.keypoints[a];
+            const pB = hand.keypoints[b];
+            if (!pA || !pB) continue;
+            ctx.moveTo(mapX(pA.x), mapY(pA.y));
+            ctx.lineTo(mapX(pB.x), mapY(pB.y));
+        }
         ctx.stroke();
 
-        // 4. 高亮顯示拇指指尖與食指指尖
-        ctx.beginPath();
-        ctx.arc(tx, ty, isDesktop ? 6 : 10, 0, Math.PI * 2);
-        ctx.arc(ix, iy, isDesktop ? 6 : 10, 0, Math.PI * 2);
-        ctx.fillStyle = pinchNow ? '#00f5ff' : 'rgba(255, 255, 255, 0.9)';
-        ctx.fill();
-
-        // 5. 捏合光環與旋轉控制
-        if (pinchNow) {
+        // 2. 畫出 21 個綠點
+        ctx.fillStyle = '#00ff88';
+        for (const kp of hand.keypoints) {
             ctx.beginPath();
-            ctx.arc(cx, cy, isDesktop ? 13 : 22, 0, Math.PI * 2);
-            ctx.strokeStyle = '#00f5ff';
-            ctx.lineWidth = isDesktop ? 3 : 4;
-            ctx.stroke();
-
-            setPinchUI('捏合旋轉中！', 'pinching');
-            if (isPinching && prevPinchX !== null) {
-                const dir = isDesktop ? -1 : 1;
-                const speed = isDesktop ? 0.025 : 0.012;
-                state.targetRotY += (cx - prevPinchX) * speed * dir;
-                state.targetRotX = clampRotX(state.targetRotX + (cy - prevPinchY) * (speed * 0.75));
-            }
-            prevPinchX = cx;
-            prevPinchY = cy;
-            isPinching = true;
-        } else {
-            setPinchUI('已看到手！捏合旋轉', 'ready');
-            isPinching = false;
-            prevPinchX = prevPinchY = null;
+            ctx.arc(mapX(kp.x), mapY(kp.y), 5, 0, Math.PI * 2);
+            ctx.fill();
         }
     }
+
+    // 3. 拇指與食指距離指示線
+    ctx.beginPath();
+    ctx.moveTo(tx, ty);
+    ctx.lineTo(ix, iy);
+    ctx.strokeStyle = pinchNow ? '#00f5ff' : 'rgba(255, 255, 255, 0.78)';
+    ctx.lineWidth = 3.5;
+    ctx.stroke();
+
+    // 4. 高亮顯示拇指指尖與食指指尖
+    ctx.beginPath();
+    ctx.arc(tx, ty, 10, 0, Math.PI * 2);
+    ctx.arc(ix, iy, 10, 0, Math.PI * 2);
+    ctx.fillStyle = pinchNow ? '#00f5ff' : 'rgba(255, 255, 255, 0.9)';
+    ctx.fill();
+
+    // 5. 捏合光環與旋轉控制
+    if (pinchNow) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, 22, 0, Math.PI * 2);
+        ctx.strokeStyle = '#00f5ff';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+
+        setPinchUI('🤏 捏合旋轉中！', 'pinching');
+        if (isPinching && prevPinchX !== null) {
+            state.targetRotY += (cx - prevPinchX) * 0.012;
+            state.targetRotX = clampRotX(state.targetRotX + (cy - prevPinchY) * 0.009);
+        }
+        prevPinchX = cx;
+        prevPinchY = cy;
+        isPinching = true;
+    } else {
+        setPinchUI('已看到手！捏合旋轉', 'ready');
+        isPinching = false;
+        prevPinchX = prevPinchY = null;
+    }
 }
+
+ui.startBtn.addEventListener('click', async () => {
+    ui.startBtn.textContent = '啟動鏡頭與 AI 中...';
+    ui.startBtn.disabled = true;
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+                facingMode: state.isMobile ? { ideal: 'environment' } : 'user',
+                width: { ideal: 640 },
+                height: { ideal: 480 }
+            },
+            audio: false
+        });
+        ui.video.srcObject = stream;
+        await ui.video.play();
+        ui.startOverlay.style.display = 'none';
+
+        setPinchUI('下載 AI 模型中...');
+        handPoseModel = await ml5.handPose({ maxHands: 1, flipped: false, runtime: 'mediapipe' });
+        setPinchUI('AI 已啟動！捏合旋轉小島', 'ready');
+        isDetecting = true;
+        detectLoop();
+    } catch (err) {
+        console.error(err);
+        ui.startBtn.disabled = false;
+        ui.startBtn.textContent = '啟動失敗，點我重試';
+        setPinchUI('錯誤：' + err.message);
+    }
+});
+
+window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    state.isMobile = isMobileDevice();
+    document.body.classList.toggle('is-mirrored', !state.isMobile);
+    setDistance(getDefaultDistance());
+});
 
 // === 7. 平滑動畫迴圈 ===
 const clock = new THREE.Clock();
@@ -843,18 +835,15 @@ function animate() {
     requestAnimationFrame(animate);
     const t = clock.getElapsedTime();
 
-    // 絲滑運鏡（旋轉＋縮放阻尼插值）
     islandGroup.rotation.x += (state.targetRotX - islandGroup.rotation.x) * 0.1;
     islandGroup.rotation.y += (state.targetRotY - islandGroup.rotation.y) * 0.1;
     state.camDistance += (state.targetCamDistance - state.camDistance) * 0.12;
     updateCameraPosition();
 
-    // 水位與閘門動畫
     river.position.y += (state.targetRiverY + Math.sin(t * 1.8) * 0.025 - river.position.y) * 0.05;
     pondWater.position.y += ((state.targetPondY + 0.35) - pondWater.position.y) * 0.05;
     gates.forEach(g => g.position.y += (state.targetGateY - g.position.y) * 0.06);
 
-    // 雲朵漂浮與降雨
     cloudMat.color.lerp(state.targetCloudColor, 0.04);
     clouds.forEach(c => {
         c.position.x = c.userData.baseX + Math.sin(t * c.userData.speed + c.userData.phase) * 0.8;
