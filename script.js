@@ -729,106 +729,112 @@ async function detectLoop() {
 }
 
 function drawAndControlHand(results) {
-    const isDesktop = state.deviceMode === 'desktop';
-    const w = isDesktop ? 220 : window.innerWidth;
-    const h = isDesktop ? 165 : window.innerHeight;
-    ui.handCanvas.width = w;
-    ui.handCanvas.height = h;
-    ctx.clearRect(0, 0, w, h);
+    // 手部骨架連線表（MediaPipe 21 個關鍵點）
+    const HAND_CONNECTIONS = [
+        [0, 1], [1, 2], [2, 3], [3, 4],       // 大拇指
+        [0, 5], [5, 6], [6, 7], [7, 8],       // 食指
+        [5, 9], [9, 10], [10, 11], [11, 12],  // 中指
+        [9, 13], [13, 14], [14, 15], [15, 16],// 無名指
+        [13, 17], [17, 18], [18, 19], [19, 20], // 小指
+        [0, 17]                               // 手掌底邊
+    ];
 
-    if (!results || results.length === 0) {
-        isPinching = false; prevPinchX = prevPinchY = null;
-        setPinchUI('將手放到鏡頭前', 'ready');
-        return;
-    }
+    function drawAndControlHand(results) {
+        const isDesktop = state.deviceMode === 'desktop';
+        const w = isDesktop ? 220 : window.innerWidth;
+        const h = isDesktop ? 165 : window.innerHeight;
+        ui.handCanvas.width = w;
+        ui.handCanvas.height = h;
+        ctx.clearRect(0, 0, w, h);
 
-    const hand = results[0];
-    const wrist = getKeypoint(hand, 'wrist', 0);
-    const middleBase = getKeypoint(hand, 'middle_finger_mcp', 9);
-    const thumbTip = getKeypoint(hand, 'thumb_tip', 4);
-    const indexTip = getKeypoint(hand, 'index_finger_tip', 8);
-    if (!wrist || !middleBase || !thumbTip || !indexTip) return;
-
-    const sx = w / (ui.video.videoWidth || 320);
-    const sy = h / (ui.video.videoHeight || 240);
-    const palmSize = Math.hypot(wrist.x - middleBase.x, wrist.y - middleBase.y);
-    const pinchNow = Math.hypot(thumbTip.x - indexTip.x, thumbTip.y - indexTip.y) < palmSize * 0.52;
-
-    const cx = ((thumbTip.x + indexTip.x) / 2) * sx;
-    const cy = ((thumbTip.y + indexTip.y) / 2) * sy;
-
-    if (hand.keypoints) {
-        ctx.fillStyle = '#00ff88';
-        for (const kp of hand.keypoints) {
-            ctx.beginPath();
-            ctx.arc(kp.x * sx, kp.y * sy, isDesktop ? 2.5 : 4, 0, Math.PI * 2);
-            ctx.fill();
-        }
-    }
-
-    ctx.beginPath();
-    ctx.arc(thumbTip.x * sx, thumbTip.y * sy, isDesktop ? 6 : 10, 0, Math.PI * 2);
-    ctx.arc(indexTip.x * sx, indexTip.y * sy, isDesktop ? 6 : 10, 0, Math.PI * 2);
-    ctx.fillStyle = pinchNow ? '#00f5ff' : 'rgba(255,255,255,0.85)';
-    ctx.fill();
-
-    if (pinchNow) {
-        ctx.beginPath();
-        ctx.arc(cx, cy, isDesktop ? 12 : 20, 0, Math.PI * 2);
-        ctx.strokeStyle = '#00f5ff';
-        ctx.lineWidth = isDesktop ? 3 : 4;
-        ctx.stroke();
-
-        setPinchUI('捏合旋轉中！', 'pinching');
-        if (isPinching && prevPinchX !== null) {
-            // 電腦前鏡頭有鏡像翻轉，水平位移取反方向才符合直覺
-            const dir = isDesktop ? -1 : 1;
-            const speed = isDesktop ? 0.025 : 0.012;
-            state.targetRotY += (cx - prevPinchX) * speed * dir;
-            state.targetRotX = clampRotX(state.targetRotX + (cy - prevPinchY) * (speed * 0.75));
-        }
-        prevPinchX = cx; prevPinchY = cy; isPinching = true;
-    } else {
-        setPinchUI('已看到手！捏合旋轉', 'ready');
-        isPinching = false; prevPinchX = prevPinchY = null;
-    }
-}
-
-// 手機 AR 啟動按鈕
-ui.startBtn.addEventListener('click', async () => {
-    ui.startBtn.textContent = '啟動鏡頭與 AI 中...';
-    ui.startBtn.disabled = true;
-    try {
-        await startHandTracking(false);
-    } catch (err) {
-        console.error(err);
-        ui.startBtn.disabled = false;
-        ui.startBtn.textContent = '啟動失敗，點我重試';
-        setPinchUI('錯誤：' + err.message);
-    }
-});
-
-// 電腦版手勢鏡頭開關按鈕
-if (desktopCamBtn) {
-    desktopCamBtn.addEventListener('click', async () => {
-        if (isDetecting) {
-            stopHandTracking();
-            desktopCamBtn.textContent = '📷 開啟手勢鏡頭';
+        if (!results || results.length === 0) {
+            isPinching = false;
+            prevPinchX = prevPinchY = null;
+            setPinchUI('將手放到鏡頭前', 'ready');
             return;
         }
-        desktopCamBtn.textContent = '啟動中...';
-        desktopCamBtn.disabled = true;
-        try {
-            await startHandTracking(true);
-            desktopCamBtn.textContent = '⏹️ 關閉手勢鏡頭';
-        } catch (err) {
-            console.error(err);
-            setPinchUI('錯誤：' + err.message);
-            desktopCamBtn.textContent = '📷 開啟手勢鏡頭';
-        } finally {
-            desktopCamBtn.disabled = false;
+
+        const hand = results[0];
+        const wrist = getKeypoint(hand, 'wrist', 0);
+        const middleBase = getKeypoint(hand, 'middle_finger_mcp', 9);
+        const thumbTip = getKeypoint(hand, 'thumb_tip', 4);
+        const indexTip = getKeypoint(hand, 'index_finger_tip', 8);
+        if (!wrist || !middleBase || !thumbTip || !indexTip) return;
+
+        const sx = w / (ui.video.videoWidth || 320);
+        const sy = h / (ui.video.videoHeight || 240);
+        const palmSize = Math.hypot(wrist.x - middleBase.x, wrist.y - middleBase.y);
+        const pinchNow = Math.hypot(thumbTip.x - indexTip.x, thumbTip.y - indexTip.y) < palmSize * 0.52;
+
+        const tx = thumbTip.x * sx;
+        const ty = thumbTip.y * sy;
+        const ix = indexTip.x * sx;
+        const iy = indexTip.y * sy;
+        const cx = (tx + ix) / 2;
+        const cy = (ty + iy) / 2;
+
+        // 1. 畫出完整手部骨架連線
+        if (hand.keypoints && hand.keypoints.length >= 21) {
+            ctx.strokeStyle = pinchNow ? 'rgba(0, 245, 255, 0.85)' : 'rgba(0, 255, 136, 0.78)';
+            ctx.lineWidth = isDesktop ? 2 : 3;
+            ctx.beginPath();
+            for (const [a, b] of HAND_CONNECTIONS) {
+                const pA = hand.keypoints[a];
+                const pB = hand.keypoints[b];
+                if (!pA || !pB) continue;
+                ctx.moveTo(pA.x * sx, pA.y * sy);
+                ctx.lineTo(pB.x * sx, pB.y * sy);
+            }
+            ctx.stroke();
+
+            // 2. 畫出 21 個關鍵點
+            ctx.fillStyle = '#00ff88';
+            for (const kp of hand.keypoints) {
+                ctx.beginPath();
+                ctx.arc(kp.x * sx, kp.y * sy, isDesktop ? 3 : 4.5, 0, Math.PI * 2);
+                ctx.fill();
+            }
         }
-    });
+
+        // 3. 畫出拇指與食指之間的距離連線
+        ctx.beginPath();
+        ctx.moveTo(tx, ty);
+        ctx.lineTo(ix, iy);
+        ctx.strokeStyle = pinchNow ? '#00f5ff' : 'rgba(255, 255, 255, 0.75)';
+        ctx.lineWidth = isDesktop ? 2.5 : 3.5;
+        ctx.stroke();
+
+        // 4. 高亮顯示拇指指尖與食指指尖
+        ctx.beginPath();
+        ctx.arc(tx, ty, isDesktop ? 6 : 10, 0, Math.PI * 2);
+        ctx.arc(ix, iy, isDesktop ? 6 : 10, 0, Math.PI * 2);
+        ctx.fillStyle = pinchNow ? '#00f5ff' : 'rgba(255, 255, 255, 0.9)';
+        ctx.fill();
+
+        // 5. 捏合光環與旋轉控制
+        if (pinchNow) {
+            ctx.beginPath();
+            ctx.arc(cx, cy, isDesktop ? 13 : 22, 0, Math.PI * 2);
+            ctx.strokeStyle = '#00f5ff';
+            ctx.lineWidth = isDesktop ? 3 : 4;
+            ctx.stroke();
+
+            setPinchUI('捏合旋轉中！', 'pinching');
+            if (isPinching && prevPinchX !== null) {
+                const dir = isDesktop ? -1 : 1;
+                const speed = isDesktop ? 0.025 : 0.012;
+                state.targetRotY += (cx - prevPinchX) * speed * dir;
+                state.targetRotX = clampRotX(state.targetRotX + (cy - prevPinchY) * (speed * 0.75));
+            }
+            prevPinchX = cx;
+            prevPinchY = cy;
+            isPinching = true;
+        } else {
+            setPinchUI('已看到手！捏合旋轉', 'ready');
+            isPinching = false;
+            prevPinchX = prevPinchY = null;
+        }
+    }
 }
 
 // === 7. 平滑動畫迴圈 ===
