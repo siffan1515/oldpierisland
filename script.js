@@ -1,7 +1,25 @@
 import * as THREE from 'three';
 
+// === 0. 智慧自動識別裝置（免手動切換，自動套用最適合的版本） ===
+function detectBestMode() {
+    const ua = navigator.userAgent;
+    const isTouchDevice = navigator.maxTouchPoints > 0 || 'ontouchstart' in window;
+    const isPhoneUA = /Android|iPhone|iPod|Mobile/i.test(ua);
+    // 相容新版 iPadOS（偽裝成 Macintosh 但具備多點觸控）
+    const isIPad = /iPad/i.test(ua) || (ua.includes('Macintosh') && isTouchDevice);
+    const isSmallScreen = window.innerWidth <= 1024;
+
+    if (isPhoneUA || isIPad || (isTouchDevice && isSmallScreen)) {
+        return 'mobile';
+    }
+    return 'desktop';
+}
+
+let currentMode = detectBestMode();
+
 // === 1. 根據直式/橫式螢幕自動計算合適的相機距離 ===
 function getDefaultDistance() {
+    if (currentMode === 'desktop') return 28;
     const isPortrait = window.innerHeight > window.innerWidth;
     return isPortrait ? 44 : 28;
 }
@@ -57,7 +75,6 @@ let targetGateY = 1.32;
 let targetCloudColor = new THREE.Color(0xffffff);
 
 // === A. 精緻浮空島底部（地質分層＋含水層＋倒錐岩盤＋樹根） ===
-// 1. 上層砂土層
 const baseSoil = new THREE.Mesh(
     new THREE.CylinderGeometry(10.6, 10.0, 0.9, 48),
     new THREE.MeshStandardMaterial({ color: 0x8d6e63, roughness: 0.95 })
@@ -66,7 +83,6 @@ baseSoil.position.y = -0.75;
 baseSoil.receiveShadow = true;
 islandGroup.add(baseSoil);
 
-// 2. 地下滲透含水層（發光半透明藍，呼應調節池功能！）
 const aquifer = new THREE.Mesh(
     new THREE.CylinderGeometry(9.95, 8.8, 0.85, 40),
     new THREE.MeshStandardMaterial({
@@ -81,7 +97,6 @@ const aquifer = new THREE.Mesh(
 aquifer.position.y = -1.62;
 islandGroup.add(aquifer);
 
-// 3. 深層礫石與岩盤（倒錐形沖積沙洲底）
 const bedrock = new THREE.Mesh(
     new THREE.CylinderGeometry(8.7, 2.2, 2.6, 18),
     new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.95, flatShading: true })
@@ -89,7 +104,6 @@ const bedrock = new THREE.Mesh(
 bedrock.position.y = -3.35;
 islandGroup.add(bedrock);
 
-// 4. 鑲嵌在底部的立體卵石塊（增加浮空島層次感）
 const underRockMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.9, flatShading: true });
 [
     [3.2, -2.9, 2.1, 1.3], [-3.8, -3.1, -1.5, 1.4], [0.5, -4.5, 1.2, 1.6],
@@ -101,7 +115,6 @@ const underRockMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness
     islandGroup.add(stone);
 });
 
-// 5. 穿出岩盤的紅樹林氣生根／主根（超級有教育感）
 const rootMat = new THREE.MeshStandardMaterial({ color: 0x5d4037, roughness: 0.9 });
 [
     [-4.2, -2.2, -3.1, 0.3], [-3.4, -2.4, -3.8, -0.2],
@@ -113,7 +126,6 @@ const rootMat = new THREE.MeshStandardMaterial({ color: 0x5d4037, roughness: 0.9
     islandGroup.add(root);
 });
 
-// 6. 底座外圈裝飾白框
 const baseBorder = new THREE.Mesh(
     new THREE.TorusGeometry(10.6, 0.16, 12, 64),
     new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.6 })
@@ -364,7 +376,7 @@ const rain = new THREE.Points(rainGeo, new THREE.PointsMaterial({ color: 0xbae6f
 rain.visible = false;
 islandGroup.add(rain);
 
-// === 2. 縮放控制（滑桿 / 按鈕 / 雙指縮放） ===
+// === 2. 縮放控制（滑桿 / 按鈕 / 雙指縮放 / 電腦滾輪） ===
 const zoomSlider = document.getElementById('zoom-slider');
 zoomSlider.value = Math.round(camDistance);
 
@@ -374,6 +386,14 @@ function setDistance(val) {
     updateCameraPosition();
 }
 
+// 套用智慧偵測的裝置模式
+function applyDeviceMode(mode) {
+    currentMode = mode;
+    document.body.classList.toggle('desktop-mode', mode === 'desktop');
+    setDistance(mode === 'desktop' ? 28 : getDefaultDistance());
+}
+applyDeviceMode(currentMode);
+
 zoomSlider.addEventListener('input', e => setDistance(Number(e.target.value)));
 document.getElementById('zoom-in-btn').addEventListener('click', () => setDistance(camDistance - 5));
 document.getElementById('zoom-out-btn').addEventListener('click', () => setDistance(camDistance + 5));
@@ -382,7 +402,24 @@ document.getElementById('reset-view-btn').addEventListener('click', () => {
     setDistance(getDefaultDistance());
 });
 
-// === 3. 天氣情境切換 ＋ 水位儀表板連動（已移除重複宣告） ===
+// 電腦版專屬：滑鼠滾輪縮放
+renderer.domElement.addEventListener('wheel', e => {
+    if (currentMode === 'desktop') {
+        e.preventDefault();
+        setDistance(camDistance + e.deltaY * 0.025);
+    }
+}, { passive: false });
+
+// 電腦版專屬：鍵盤 1 / 2 / 3 切換天氣，R 重置視角
+window.addEventListener('keydown', e => {
+    if (currentMode !== 'desktop') return;
+    if (e.key === '1') document.querySelector('.mode-btn[data-mode="sunny"]')?.click();
+    if (e.key === '2') document.querySelector('.mode-btn[data-mode="storm"]')?.click();
+    if (e.key === '3') document.querySelector('.mode-btn[data-mode="drain"]')?.click();
+    if (e.key.toLowerCase() === 'r') document.getElementById('reset-view-btn')?.click();
+});
+
+// === 3. 天氣情境切換 ＋ 水位儀表板連動 ===
 const riverMeter = document.getElementById('river-meter');
 const pondMeter = document.getElementById('pond-meter');
 const gateBadge = document.getElementById('gate-badge');
@@ -414,7 +451,8 @@ function haptic() {
 document.querySelectorAll('.mode-btn').forEach(btn => {
     btn.addEventListener('click', () => {
         haptic();
-        const m = MODES[btn.dataset.mode];
+        const modeKey = btn.dataset.mode;
+        const m = MODES[modeKey];
         document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
         targetRiverY = m.riverY;
@@ -422,6 +460,9 @@ document.querySelectorAll('.mode-btn').forEach(btn => {
         targetGateY = m.gateY;
         targetCloudColor.setHex(m.cloud);
         rain.visible = m.rain;
+
+        // 電腦版同步切換天空暗色／晴天漸層
+        document.body.classList.toggle('is-storm', modeKey === 'storm');
 
         if (riverMeter) riverMeter.style.width = m.riverPct;
         if (pondMeter) pondMeter.style.width = m.pondPct;
@@ -534,7 +575,7 @@ window.addEventListener('pointermove', e => {
 });
 window.addEventListener('pointerup', () => isDragging = false);
 
-// === 5. 後鏡頭 AR + AI 捏合手勢偵測（保留呼吸燈圓點） ===
+// === 5. 後鏡頭 AR + AI 捏合手勢偵測 ===
 const video = document.getElementById('ar-video');
 const handCanvas = document.getElementById('hand-canvas');
 const ctx = handCanvas.getContext('2d');
@@ -658,7 +699,7 @@ window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
-    setDistance(getDefaultDistance());
+    applyDeviceMode(detectBestMode());
 });
 
 // === 6. 動畫迴圈 ===

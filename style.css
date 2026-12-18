@@ -177,12 +177,12 @@ body {
 }
 
 .meter-fill.river {
-    width: 22%;
+    width: 24%;
     background: #38bdf8;
 }
 
 .meter-fill.pond {
-    width: 30%;
+    width: 32%;
     background: #2dd4bf;
 }
 
@@ -476,4 +476,57 @@ body {
 
 #start-ar-btn:active {
     transform: scale(0.97);
+}
+
+/* ==========================================
+   💻 電腦展示版專屬樣式（自動識別套用）
+   ========================================== */
+body.desktop-mode {
+    background: linear-gradient(180deg, #38bdf8 0%, #bae6fd 55%, #e0f2fe 100%);
+    transition: background 0.8s ease;
+}
+
+body.desktop-mode.is-storm {
+    background: linear-gradient(180deg, #1e293b 0%, #334155 55%, #475569 100%);
+}
+
+body.desktop-mode #ar-video,
+body.desktop-mode #hand-canvas,
+body.desktop-mode #start-overlay,
+body.desktop-mode #pinch-status {
+    display: none !important;
+}
+
+body.desktop-mode .hud-top {
+    top: 24px;
+    left: 24px;
+    right: auto;
+    width: 300px;
+}
+
+body.desktop-mode .telemetry-bar {
+    width: 100%;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px;
+}
+
+body.desktop-mode .meter-track {
+    width: 100%;
+    flex: 1;
+    height: 10px;
+}
+
+body.desktop-mode .info-sheet {
+    position: fixed;
+    left: 24px;
+    bottom: 92px;
+    width: 300px;
+    max-width: 300px;
+    z-index: 20;
+}
+
+body.desktop-mode .zoom-toolbar {
+    right: 24px;
+    padding: 14px 8px;
 }

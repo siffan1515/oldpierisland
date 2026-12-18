@@ -17,15 +17,15 @@
         "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
       }
     }
-  </script>
+    </script>
 </head>
 
 <body>
-    <!-- AR 後鏡頭層 -->
+    <!-- AR 後鏡頭層（電腦版會自動隱藏） -->
     <video id="ar-video" playsinline muted autoplay></video>
     <!-- 3D 透明場景層 -->
     <div id="three-container"></div>
-    <!-- 手勢關鍵點繪製層 -->
+    <!-- 手勢關鍵點繪製層（電腦版會自動隱藏） -->
     <canvas id="hand-canvas"></canvas>
 
     <!-- 頂部 HUD：狀態膠囊 ＋ 微型水位儀表板 -->
@@ -86,7 +86,7 @@
         </div>
     </footer>
 
-    <!-- 引導式啟動畫面 -->
+    <!-- 引導式啟動畫面（僅手機 AR 版顯示） -->
     <div id="start-overlay">
         <div class="start-card">
             <div class="start-icon">🏝️</div>
